@@ -537,11 +537,14 @@ impl OpenGlRenderer {
         }
         let vertex_array = unsafe { gl.create_vertex_array() }?;
         let vertex_buffer = unsafe { gl.create_buffer() }?;
+        // OpenGL framebuffers start at the bottom row, unlike WGPU textures, so tell
+        // Slint to flip the image; otherwise the mesh shows upside down.
         let imported_texture = unsafe {
             slint::BorrowedOpenGLTextureBuilder::new_gl_2d_rgba_texture(
                 texture.0,
                 (WIDTH, HEIGHT).into(),
             )
+            .origin(slint::BorrowedOpenGLTextureOrigin::BottomLeft)
             .build()
         };
         Ok((

@@ -54,12 +54,12 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       # Downloaded crates are the same for every architecture, so all jobs share them.
       # Older entries are a fine starting point after a lockfile change.
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
+        id: crates-cache
         with:
           path: |
             .cargo-home/registry/index
             .cargo-home/registry/cache
-            .cargo-home/git/db
           key: cargo-crates-${{ hashFiles('Cargo.lock') }}
           restore-keys: cargo-crates-
       # Compiled dependencies, restored only on an exact match: building on top of an
@@ -123,6 +123,15 @@ jobs:
               # Hand everything back to the runner user so the cache steps can read it.
               chown -R "$HOST_UID:$HOST_GID" target .cargo-home dist-artifacts
             '
+      # Saved right after the build rather than at the end of the job, so a failing
+      # upload or a cancelled run doesn't throw away the downloaded crates.
+      - uses: actions/cache/save@v6
+        if: always() && steps.crates-cache.outputs.cache-hit != 'true' && hashFiles('.cargo-home/registry/cache/**') != ''
+        with:
+          path: |
+            .cargo-home/registry/index
+            .cargo-home/registry/cache
+          key: ${{ steps.crates-cache.outputs.cache-primary-key }}
       - uses: actions/cache/save@v6
         if: steps.build-cache.outputs.cache-hit != 'true'
         with:

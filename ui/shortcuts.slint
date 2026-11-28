@@ -12,81 +12,154 @@ export struct ShortcutOption {
 component ShortcutIconButton inherits Tile {
     in property <string> description;
     width: 44px;
-    height: 40px;
+    height: 42px;
     fill: transparent;
     accessible-role: button;
     accessible-label: root.description;
     accessible-action-default => { if root.enabled { root.clicked(); } }
 }
 
+component ShortcutDivider inherits Rectangle {
+    width: 1px;
+    background: Palette.divider;
+}
+
+// Matches the Updates and Tools pages: a header card with the page action, then one
+// card per shortcut with its controls grouped in a bordered segment on the right.
 export component ShortcutsPanel inherits Rectangle {
     in property <[Row]> entries;
     callback action(string, string);
-    border-radius: 8px;
-    background: Palette.surface;
+    // Moondash shows up to three shortcut buttons on the dashboard.
+    private property <int> limit: 3;
 
     VerticalLayout {
-        spacing: 6px;
-        ScrollView {
-            horizontal-scrollbar-policy: always-off;
-            VerticalLayout {
-                alignment: start;
-                for shortcut[index] in root.entries: Rectangle {
-                    height: 64px;
-                    HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 12px;
-                        spacing: 4px;
-                        Mdi { text: shortcut.icon; width: 28px; font-size: 22px; color: Palette.muted; }
-                        Label { text: shortcut.title; font-weight: 700; horizontal-stretch: 1; }
-                        if index > 0: ShortcutIconButton {
-                            cross-axis-self-alignment: center;
-                            icon: Icons.chevron-up;
-                            description: I18n.text("shortcut_move_up");
-                            clicked => { root.action("shortcut-up", shortcut.argument); }
-                        }
-                        if index < root.entries.length - 1: ShortcutIconButton {
-                            cross-axis-self-alignment: center;
-                            icon: Icons.chevron-down;
-                            description: I18n.text("shortcut_move_down");
-                            clicked => { root.action("shortcut-down", shortcut.argument); }
-                        }
-                        ShortcutIconButton {
-                            cross-axis-self-alignment: center;
-                            icon: Icons.pencil;
-                            description: I18n.text("edit_shortcut");
-                            clicked => { root.action("edit-shortcut", shortcut.argument); }
-                        }
-                        ShortcutIconButton {
-                            cross-axis-self-alignment: center;
-                            icon: Icons.trash-can-outline;
-                            description: I18n.text("delete");
-                            ink: Palette.error;
-                            clicked => { root.action("shortcut-remove", shortcut.argument); }
-                        }
-                    }
-                    if index < root.entries.length - 1: Rectangle {
-                        y: parent.height - self.height;
-                        height: 1px;
-                        background: Palette.divider;
-                    }
+        spacing: 10px;
+
+        Rectangle {
+            height: 48px;
+            border-radius: 6px;
+            background: Palette.surface;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 6px;
+                spacing: 8px;
+                Label { font-size: 18px; text: I18n.text("shortcuts"); }
+                Label {
+                    horizontal-stretch: 1;
+                    text: "\{root.entries.length} / \{root.limit}";
+                    color: Palette.muted;
+                    font-size: 14px;
+                }
+                Tile {
+                    width: I18n.german ? 158px : 104px;
+                    height: 36px;
+                    cross-axis-self-alignment: center;
+                    icon: Icons.plus;
+                    label: I18n.text("shortcut_add").to-uppercase();
+                    fill: Palette.accent.transparentize(85%);
+                    ink: Palette.accent;
+                    enabled: root.entries.length < root.limit;
+                    clicked => { root.action("add-shortcut", ""); }
                 }
             }
         }
-        HorizontalLayout {
-            height: 52px;
-            padding-right: 8px;
-            padding-bottom: 6px;
-            alignment: end;
-            if root.entries.length < 3: Tile {
-                width: 104px;
-                height: 36px;
-                cross-axis-self-alignment: center;
-                icon: Icons.plus;
-                label: I18n.text("shortcut_add").to-uppercase();
-                fill: transparent;
-                ink: Palette.accent;
-                clicked => { root.action("add-shortcut", ""); }
+
+        if root.entries.length == 0: Rectangle {
+            height: 120px;
+            border-radius: 8px;
+            background: Palette.surface;
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                Mdi { text: Icons.gesture-tap-button; font-size: 34px; height: 38px; color: Palette.muted; horizontal-alignment: center; }
+                Label { text: I18n.text("shortcuts_empty"); color: Palette.muted; horizontal-alignment: center; }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            horizontal-scrollbar-policy: always-off;
+            mouse-drag-pan-enabled: true;
+            VerticalLayout {
+                spacing: 10px;
+                alignment: start;
+                for shortcut[index] in root.entries: Rectangle {
+                    height: 62px;
+                    background: Palette.surface;
+                    border-radius: 8px;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 12px;
+                        Rectangle {
+                            width: 38px;
+                            height: 38px;
+                            cross-axis-self-alignment: center;
+                            border-radius: 8px;
+                            background: Palette.accent.transparentize(85%);
+                            Mdi { text: shortcut.icon; font-size: 22px; color: Palette.accent; horizontal-alignment: center; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 3px;
+                            Label { text: shortcut.title; font-weight: 600; font-size: 16px; }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 5px;
+                                Label {
+                                    text: shortcut.detail == "" ? "--" : shortcut.detail;
+                                    color: Palette.muted;
+                                    font-size: 13px;
+                                }
+                                if shortcut.alternate != "": Mdi {
+                                    text: Icons.arrow-right; color: Palette.muted; width: 15px; font-size: 14px;
+                                }
+                                if shortcut.alternate != "": Label {
+                                    text: shortcut.alternate; color: Palette.muted; font-size: 13px;
+                                }
+                            }
+                        }
+                        Rectangle {
+                            cross-axis-self-alignment: center;
+                            width: 4 * 44px + 3 * 1px + 2px;
+                            height: 44px;
+                            border-radius: 8px;
+                            border-width: 1px;
+                            border-color: Palette.divider;
+                            clip: true;
+                            HorizontalLayout {
+                                padding: 1px;
+                                ShortcutIconButton {
+                                    icon: Icons.chevron-up;
+                                    description: I18n.text("shortcut_move_up");
+                                    enabled: index > 0;
+                                    clicked => { root.action("shortcut-up", shortcut.argument); }
+                                }
+                                ShortcutDivider {}
+                                ShortcutIconButton {
+                                    icon: Icons.chevron-down;
+                                    description: I18n.text("shortcut_move_down");
+                                    enabled: index < root.entries.length - 1;
+                                    clicked => { root.action("shortcut-down", shortcut.argument); }
+                                }
+                                ShortcutDivider {}
+                                ShortcutIconButton {
+                                    icon: Icons.pencil;
+                                    description: I18n.text("edit_shortcut");
+                                    clicked => { root.action("edit-shortcut", shortcut.argument); }
+                                }
+                                ShortcutDivider {}
+                                ShortcutIconButton {
+                                    icon: Icons.trash-can-outline;
+                                    description: I18n.text("delete");
+                                    ink: Palette.error;
+                                    clicked => { root.action("shortcut-remove", shortcut.argument); }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

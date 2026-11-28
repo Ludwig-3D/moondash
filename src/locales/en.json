@@ -289,6 +289,7 @@
   "shortcut_threshold_none": "No threshold needed",
   "shortcut_name": "Shortcut name",
   "shortcuts": "Shortcuts",
+  "shortcuts_empty": "No shortcuts yet. Add one to show it on the dashboard.",
   "shut_down": "Shut down",
   "shut_down_host_question": "Shut down host?",
   "skip": "Skip",

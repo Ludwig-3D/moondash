@@ -2952,6 +2952,8 @@ impl State {
                         tr(ui, "edit_shortcut"),
                     );
                     entry.icon = icons::glyph(shortcut["icon"].as_str().unwrap_or_default());
+                    // The macro sent when the shortcut is active, shown after the inactive one.
+                    entry.alternate = shortcut["macro_active"].as_str().unwrap_or_default().into();
                     rows.push(entry);
                 }
             }

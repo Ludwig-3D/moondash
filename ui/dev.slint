@@ -1,7 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { I18n } from "i18n.slint";
 import { Icons } from "icons.slint";
-import { Palette, Label, Mdi, Tile, Tab } from "widgets.slint";
+import { Palette, Label, Mdi, Tile, TabBar } from "widgets.slint";
 
 export struct InfoRow {
     label: string,
@@ -190,11 +190,17 @@ export component DevPanel inherits Rectangle {
 
         HorizontalLayout {
             height: 40px;
-            Tab { width: 100px; label: I18n.text("dev_tab_other"); active: root.tab == "other"; clicked => { root.action("dev-tab", "other"); } }
-            Tab { width: 100px; label: "Moonraker"; active: root.tab == "moonraker"; clicked => { root.action("dev-tab", "moonraker"); } }
-            Tab { width: 100px; label: "AFC"; active: root.tab == "afc"; clicked => { root.action("dev-tab", "afc"); } }
-            Tab { width: 100px; label: I18n.text("dev_tab_full"); active: root.tab == "full"; clicked => { root.action("dev-tab", "full"); } }
-            Tab { width: 100px; label: I18n.text("dev_tab_system"); active: root.tab == "system"; clicked => { root.action("dev-tab", "system"); } }
+            TabBar {
+                tabs: [
+                    { key: "other", text-key: "dev_tab_other" },
+                    { key: "moonraker", label: "Moonraker" },
+                    { key: "afc", label: "AFC" },
+                    { key: "full", text-key: "dev_tab_full" },
+                    { key: "system", text-key: "dev_tab_system" },
+                ];
+                active: root.tab;
+                select(key) => { root.action("dev-tab", key); }
+            }
             Rectangle { horizontal-stretch: 1; }
             if root.tab != "system": HorizontalLayout {
                 spacing: 6px;

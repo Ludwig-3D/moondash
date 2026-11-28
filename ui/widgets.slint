@@ -1,3 +1,5 @@
+import { I18n } from "i18n.slint";
+import { Motion } from "motion.slint";
 export global Palette {
     in property <bool> dark: true;
     in property <color> accent: #2196f3;
@@ -159,24 +161,81 @@ export component RailButton inherits Tile {
     vertical-stretch: 1;
 }
 
-export component Tab inherits Rectangle {
+export struct TabItem {
+    key: string,
+    // Translation key for the label; `label` is shown as-is when this is empty.
+    text-key: string,
+    label: string,
+}
+
+component TabButton inherits Rectangle {
     in property <string> label;
     in property <bool> active;
+    in property <bool> stretch;
     callback clicked;
-    min-height: 40px;
+    horizontal-stretch: root.stretch ? 1 : 0;
+    accessible-role: tab;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
 
-    Label {
-        text: root.label;
-        horizontal-alignment: center;
-        color: root.active ? Palette.accent : Palette.ink;
-        font-size: 14px;
-        font-weight: 500;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Label {
+            text: root.label;
+            horizontal-alignment: center;
+            color: root.active ? Palette.accent : touch.has-hover ? Palette.ink : Palette.muted;
+            font-size: 14px;
+            font-weight: root.active ? 600 : 500;
+            animate color { duration: Motion.tab; }
+        }
     }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Tab bar with an accent pill that slides to the active tab; it sits directly on
+// the page background. `stretch` spreads the tabs over the full width.
+export component TabBar inherits Rectangle {
+    in property <[TabItem]> tabs;
+    in property <string> active;
+    in property <bool> stretch;
+    callback select(string);
+
+    private property <length> pill-x;
+    private property <length> pill-width;
+    // Don't animate the pill into place when the bar first appears.
+    private property <bool> placed;
+    Timer {
+        interval: 80ms;
+        running: !root.placed;
+        triggered => { root.placed = true; }
+    }
+
+    height: 40px;
 
     Rectangle {
-        y: parent.height - self.height;
-        height: 2px;
-        background: root.active ? Palette.accent : transparent;
+        x: root.pill-x;
+        y: 4px;
+        width: root.pill-width;
+        height: parent.height - 8px;
+        border-radius: 6px;
+        background: Palette.accent.transparentize(84%);
+        animate x, width { duration: root.placed ? Motion.tab : 0ms; easing: ease-in-out; }
     }
-    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 2px;
+        alignment: root.stretch ? LayoutAlignment.stretch : LayoutAlignment.start;
+        for tab in root.tabs: TabButton {
+            label: tab.text-key != "" ? I18n.text(tab.text-key) : tab.label;
+            active: tab.key == root.active;
+            stretch: root.stretch;
+            clicked => { root.select(tab.key); }
+            init => { if self.active { root.pill-x = self.x; root.pill-width = self.width; } }
+            changed active => { if self.active { root.pill-x = self.x; root.pill-width = self.width; } }
+            changed x => { if self.active { root.pill-x = self.x; } }
+            changed width => { if self.active { root.pill-width = self.width; } }
+        }
+    }
 }

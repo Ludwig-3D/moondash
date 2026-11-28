@@ -7,7 +7,7 @@ import "fonts/NotoSans-Bold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
 import { LineEdit, TextEdit, ScrollView } from "std-widgets.slint";
 import { Icons } from "icons.slint";
-import { Palette, Row, Label, Mdi, Tile, Tab, RailButton } from "widgets.slint";
+import { Palette, Row, Label, Mdi, Tile, TabBar, TabItem, RailButton } from "widgets.slint";
 import { FadeIn, Motion, SnapshotFade, Wipe } from "motion.slint";
 import { DashboardStats, StatsAxis, StatsUsage } from "dashboard-stats.slint";
 import { Dashboard, Notification } from "home.slint";
@@ -30,7 +30,7 @@ import { ShortcutsPanel, ShortcutEditor, ShortcutOption } from "shortcuts.slint"
 import { MeshMarker, MeshViewDialog } from "mesh-view.slint";
 import { ResourceMetric, McuResource, HistoryStatus, ResourcesPanel } from "resources.slint";
 import { DevPanel, InfoCard, InfoRow, JsonRow } from "dev.slint";
-export { I18n, Motion, Palette, Row, Lane, PrintTool, ColorSwatch, Notification, FilamentSensor, WifiEntry, MeshMarker, ResourceMetric, McuResource, HistoryStatus, ShortcutOption, UpdateDetails, UpdateService, DashboardStats, StatsAxis, StatsUsage, InfoCard, InfoRow, JsonRow }
+export { I18n, Motion, Palette, Row, TabItem, Lane, PrintTool, ColorSwatch, Notification, FilamentSensor, WifiEntry, MeshMarker, ResourceMetric, McuResource, HistoryStatus, ShortcutOption, UpdateDetails, UpdateService, DashboardStats, StatsAxis, StatsUsage, InfoCard, InfoRow, JsonRow }
 
 component RowList inherits ScrollView {
     in property <[Row]> rows;
@@ -212,6 +212,8 @@ export component Moondash inherits Window {
     // `page`/`tab` change: positive enters from below / from the right.
     in property <int> page-direction;
     in property <int> tab-direction;
+    // Tabs of the current page (tune or settings), maintained by Rust.
+    in property <[TabItem]> page-tabs;
     // Window snapshot of the screen being left, which the Wipe slides out.
     in property <image> transition-snapshot;
     // Snapshot of a closing dialog and a counter Rust bumps to start its fade-out.
@@ -404,33 +406,15 @@ export component Moondash inherits Window {
                 height: parent.height;
                 horizontal-stretch: 1;
                 padding-right: 8px;
-                padding-top: root.page == "tune" || root.page == "settings" ? 0px : 8px;
+                padding-top: 8px;
                 padding-bottom: 8px;
                 spacing: 8px;
 
-                if root.page == "tune": Rectangle {
-                    height: 40px;
-                    HorizontalLayout {
-                        spacing: 2px;
-                        alignment: start;
-                        Tab { width: 105px; label: I18n.text("controls"); active: root.tab == "motion"; clicked => { root.navigate("tune", "motion"); } }
-                        if root.has-afc: Tab { width: 100px; label: I18n.text("filament"); active: root.tab == "afc"; clicked => { root.navigate("tune", "afc"); } }
-                        Tab { width: 135px; label: I18n.text("print_options"); active: root.tab == "print"; clicked => { root.navigate("tune", "print"); } }
-                        if root.tab == "objects": Tab { width: 105px; label: I18n.text("objects"); active: true; }
-                        if root.tab == "queue": Tab { width: 115px; label: I18n.text("job_queue"); active: true; }
-                    }
-                }
-
-                if root.page == "settings": Rectangle {
-                    height: 40px;
-                    HorizontalLayout {
-                        Tab { label: I18n.text("network"); active: root.tab == "network"; clicked => { root.navigate("settings", "network"); } }
-                        Tab { label: I18n.text("settings"); active: root.tab == "config"; clicked => { root.navigate("settings", "config"); } }
-                        Tab { label: I18n.text("tools"); active: root.tab == "tools"; clicked => { root.navigate("settings", "tools"); } }
-                        Tab { label: I18n.text("resources"); active: root.tab == "host"; clicked => { root.navigate("settings", "host"); } }
-                        Tab { label: I18n.text("shortcuts"); active: root.tab == "shortcuts"; clicked => { root.navigate("settings", "shortcuts"); } }
-                        Tab { label: I18n.text("updates"); active: root.tab == "updates"; clicked => { root.navigate("settings", "updates"); } }
-                    }
+                if root.page == "tune" || root.page == "settings": TabBar {
+                    tabs: root.page-tabs;
+                    active: root.tab;
+                    stretch: root.page == "settings";
+                    select(key) => { root.navigate(root.page, key); }
                 }
 
                 if root.message != "": Rectangle {

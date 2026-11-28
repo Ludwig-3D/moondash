@@ -7,7 +7,7 @@ use crate::icons;
 use crate::print_files::{self, array};
 use crate::{
     ColorSwatch, FilamentSensor, HistoryStatus, I18n, Lane, McuResource, Moondash, Motion,
-    Notification, Palette, PrintTool, ResourceMetric, Row, ShortcutOption, UpdateDetails,
+    Notification, Palette, PrintTool, ResourceMetric, Row, ShortcutOption, TabItem, UpdateDetails,
     UpdateService, WifiEntry, config, input_idle, locale,
     logging::Change,
     mesh_view,
@@ -631,6 +631,7 @@ impl State {
         self.tab = tab.into();
         ui.set_page(page.into());
         ui.set_tab(tab.into());
+        self.update_page_tabs(ui);
         if (page, tab) == ("tune", "afc") {
             self.update_afc(ui);
         }
@@ -647,6 +648,42 @@ impl State {
         if page == "debug" {
             self.render_dev(ui);
         }
+    }
+
+    /// Tab bar entries for the current page; Objects and Queue only appear while open.
+    fn update_page_tabs(&self, ui: &Moondash) {
+        let tabs: &[(&str, &str)] = match self.page.as_str() {
+            "tune" => &[
+                ("motion", "controls"),
+                ("afc", "filament"),
+                ("print", "print_options"),
+                ("objects", "objects"),
+                ("queue", "job_queue"),
+            ],
+            "settings" => &[
+                ("network", "network"),
+                ("config", "settings"),
+                ("tools", "tools"),
+                ("host", "resources"),
+                ("shortcuts", "shortcuts"),
+                ("updates", "updates"),
+            ],
+            _ => &[],
+        };
+        let rows = tabs
+            .iter()
+            .filter(|(key, _)| match *key {
+                "afc" => ui.get_has_afc(),
+                "objects" | "queue" => self.tab == *key,
+                _ => true,
+            })
+            .map(|(key, text_key)| TabItem {
+                key: (*key).into(),
+                text_key: (*text_key).into(),
+                label: Default::default(),
+            })
+            .collect::<Vec<_>>();
+        set_model(&ui.get_page_tabs(), &rows, |model| ui.set_page_tabs(model));
     }
 
     fn refresh(&mut self, ui: &Moondash) {
@@ -1181,7 +1218,11 @@ impl State {
         ));
         ui.set_finished(matches!(state, "complete" | "cancelled"));
         ui.set_can_skip(!array(&self.object("exclude_object")["objects"]).is_empty());
-        ui.set_has_afc(self.status.contains_key("AFC"));
+        let has_afc = self.status.contains_key("AFC");
+        if ui.get_has_afc() != has_afc {
+            ui.set_has_afc(has_afc);
+            self.update_page_tabs(ui);
+        }
         let homed = self.object("toolhead")["homed_axes"]
             .as_str()
             .unwrap_or_default();

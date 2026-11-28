@@ -8,11 +8,19 @@ export component FanDialog inherits Rectangle {
     in property <bool> busy;
     in property <string> title;
     in property <string> error;
+    // Live fan speed from the printer; the dial follows it until the user edits.
     in property <int> initial;
     callback save(int);
     callback close;
 
-    private property <int> target: root.initial;
+    private property <int> pending: -1;
+    private property <int> target: root.pending >= 0 ? root.pending : root.initial;
+    // Stepping back to the live value drops the edit, so the dial follows the printer again.
+    changed initial => { if root.pending == root.initial { root.pending = -1; } }
+
+    function set-target(value: int) {
+        root.pending = value == root.initial ? -1 : value;
+    }
     private property <bool> compact: root.height < 410px;
     private property <length> inset: root.width < 620px ? 16px : 24px;
 
@@ -50,9 +58,9 @@ export component FanDialog inherits Rectangle {
                 steps: [-10, -1];
                 shortcut-label: "0%";
                 shortcut-enabled: root.target != 0;
-                select-shortcut => { root.target = 0; }
+                select-shortcut => { root.set-target(0); }
                 enabled: !root.busy;
-                adjust(step) => { root.target = clamp(root.target + step, 0, 100); }
+                adjust(step) => { root.set-target(clamp(root.target + step, 0, 100)); }
             }
 
             dial := PercentGauge {
@@ -72,9 +80,9 @@ export component FanDialog inherits Rectangle {
                 steps: [10, 1];
                 shortcut-label: "100%";
                 shortcut-enabled: root.target != 100;
-                select-shortcut => { root.target = 100; }
+                select-shortcut => { root.set-target(100); }
                 enabled: !root.busy;
-                adjust(step) => { root.target = clamp(root.target + step, 0, 100); }
+                adjust(step) => { root.set-target(clamp(root.target + step, 0, 100)); }
             }
         }
 

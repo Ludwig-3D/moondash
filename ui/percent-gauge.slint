@@ -144,7 +144,160 @@ export component PercentGauge inherits Rectangle {
     }
 }
 
-component GaugeStepButton inherits Rectangle {
+// Dial for a value around a nominal point (e.g. flow 50–150 % around 100 %).
+// The arc is filled from the nominal value to the needle, so deviations stand out.
+export component RangeGauge inherits Rectangle {
+    in property <float> value;
+    in property <float> minimum: 50;
+    in property <float> maximum: 150;
+    in property <float> nominal: 100;
+    in property <float> tick-step: 5;
+    in property <[int]> labels: [50, 75, 100, 125, 150];
+    in property <string> readout;
+    // Values below `warn-low` or above `warn-high` are drawn in red.
+    in property <float> warn-low: 80;
+    in property <float> warn-high: 120;
+
+    private property <float> scale: root.width / 320px;
+    private property <angle> start-angle: 150deg;
+    private property <angle> end-angle: 390deg;
+    private property <angle> needle-angle: root.dial-angle(root.value);
+    private property <angle> nominal-angle: root.dial-angle(root.nominal);
+    private property <int> tick-count: round((root.maximum - root.minimum) / root.tick-step) + 1;
+    private property <angle> low-angle: root.dial-angle(root.warn-low);
+    private property <angle> high-angle: root.dial-angle(root.warn-high);
+    private property <color> red: Palette.dark ? #f46a66 : #c13b38;
+    private property <color> needle-color: root.needle-angle < root.low-angle || root.needle-angle > root.high-angle
+        ? root.red : Palette.accent;
+    animate needle-angle { duration: 210ms; easing: ease-out; }
+
+    pure function dial-angle(value: float) -> angle {
+        return root.start-angle + (root.end-angle - root.start-angle)
+            * clamp((value - root.minimum) / (root.maximum - root.minimum), 0, 1);
+    }
+
+    DialArc {
+        width: root.width; height: root.height;
+        start: root.low-angle; end: root.high-angle; radius: 109;
+        stroke: Palette.ink.transparentize(88%);
+        stroke-width: 5px * root.scale;
+    }
+
+    // Red zones at both ends of the scale.
+    DialArc {
+        width: root.width; height: root.height;
+        start: root.start-angle; end: root.low-angle; radius: 109;
+        stroke: root.red.transparentize(45%);
+        stroke-width: 5px * root.scale;
+    }
+    DialArc {
+        width: root.width; height: root.height;
+        start: root.high-angle; end: root.end-angle; radius: 109;
+        stroke: root.red.transparentize(45%);
+        stroke-width: 5px * root.scale;
+    }
+
+    // Like the speed gauge: the normal part of the bar stays accent-coloured and
+    // only the part inside a red zone turns red.
+    private property <angle> normal-angle: clamp(root.needle-angle, root.low-angle, root.high-angle);
+
+    if abs(root.normal-angle - root.nominal-angle) > 0.5deg: DialArc {
+        width: root.width; height: root.height;
+        start: min(root.normal-angle, root.nominal-angle);
+        end: max(root.normal-angle, root.nominal-angle);
+        radius: 109;
+        stroke: Palette.accent;
+        stroke-width: 4px * root.scale;
+    }
+
+    if root.needle-angle < root.low-angle - 0.5deg: DialArc {
+        width: root.width; height: root.height;
+        start: root.needle-angle; end: root.low-angle; radius: 109;
+        stroke: root.red;
+        stroke-width: 4px * root.scale;
+    }
+
+    if root.needle-angle > root.high-angle + 0.5deg: DialArc {
+        width: root.width; height: root.height;
+        start: root.high-angle; end: root.needle-angle; radius: 109;
+        stroke: root.red;
+        stroke-width: 4px * root.scale;
+    }
+
+    for index in root.tick-count: Path {
+        width: parent.width; height: parent.height;
+        viewbox-width: 320; viewbox-height: 246;
+        private property <float> tick: root.minimum + index * root.tick-step;
+        private property <angle> angle: root.dial-angle(tick);
+        private property <bool> major: mod(index, 5) == 0;
+        private property <float> inner: major ? 92 : 97;
+        stroke: tick < root.warn-low || tick > root.warn-high ? root.red
+            : tick == root.nominal ? Palette.accent
+            : major ? Palette.muted : Palette.ink.transparentize(70%);
+        stroke-width: (major ? 2px : 1px) * root.scale;
+
+        MoveTo { x: 160 + inner * cos(angle); y: 125 + inner * sin(angle); }
+        LineTo { x: 160 + 102 * cos(angle); y: 125 + 102 * sin(angle); }
+    }
+
+    for tick in root.labels: Label {
+        private property <angle> angle: root.dial-angle(tick);
+        width: 42px * root.scale;
+        height: 20px * root.scale;
+        x: (160px + 77px * cos(angle)) * root.scale - self.width / 2;
+        y: (125px + 77px * sin(angle)) * root.scale - self.height / 2;
+        text: "" + tick;
+        font-size: 13px * root.scale;
+        font-weight: 600;
+        horizontal-alignment: center;
+        color: tick < root.warn-low || tick > root.warn-high ? root.red
+            : tick == root.nominal ? Palette.accent : Palette.muted;
+    }
+
+    Path {
+        width: parent.width; height: parent.height;
+        viewbox-width: 320; viewbox-height: 246;
+        fill: root.needle-color;
+        private property <angle> side: root.needle-angle + 90deg;
+
+        MoveTo {
+            x: 160 + 67 * cos(root.needle-angle);
+            y: 125 + 67 * sin(root.needle-angle);
+        }
+        LineTo {
+            x: 160 - 7 * cos(root.needle-angle) + 2.5 * cos(side);
+            y: 125 - 7 * sin(root.needle-angle) + 2.5 * sin(side);
+        }
+        LineTo {
+            x: 160 - 7 * cos(root.needle-angle) - 2.5 * cos(side);
+            y: 125 - 7 * sin(root.needle-angle) - 2.5 * sin(side);
+        }
+        Close {}
+    }
+
+    Rectangle {
+        width: 10px * root.scale;
+        height: self.width;
+        x: root.width / 2 - self.width / 2;
+        y: 125px * root.scale - self.height / 2;
+        border-radius: self.width / 2;
+        background: root.needle-color;
+    }
+
+    Label {
+        x: 100px * root.scale;
+        y: 149px * root.scale;
+        width: 120px * root.scale;
+        height: 36px * root.scale;
+        text: root.readout;
+        horizontal-alignment: center;
+        font-size: min(31px, 186px / max(1, root.readout.character-count)) * root.scale;
+        font-weight: 700;
+        color: Palette.ink;
+    }
+}
+
+export component GaugeStepButton inherits Rectangle {
     in property <string> caption;
     in property <bool> enabled;
     in property <bool> accent;

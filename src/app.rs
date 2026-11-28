@@ -1109,6 +1109,11 @@ impl State {
         if ui.get_dialog_mode() == "temperature" {
             self.update_temperature_dialog(ui, &self.dialog.argument);
         }
+        if ui.get_dialog_mode() == "fan"
+            && let Some(speed) = number(&self.object(&self.dialog.argument)["speed"])
+        {
+            ui.set_fan_target((speed * 100.).round().clamp(0., 100.) as i32);
+        }
         if ui.get_dialog_mode() == "speed"
             && self.edited_speed_percent.is_none()
             && let Some(percent) = self.speed_percent()
@@ -1188,6 +1193,23 @@ impl State {
             )
             .into(),
         );
+        // Reset targets for the print options page: the values from printer.cfg.
+        let tool_settings = &self.object("configfile")["settings"][tool];
+        ui.set_advance_default(
+            format!(
+                "{:.3}",
+                number(&tool_settings["pressure_advance"]).unwrap_or(0.)
+            )
+            .into(),
+        );
+        ui.set_smooth_default(
+            format!(
+                "{:.3}",
+                number(&tool_settings["pressure_advance_smooth_time"]).unwrap_or(0.04)
+            )
+            .into(),
+        );
+        ui.set_z_offset(format!("{:.3}", number(&gcode["homing_origin"][2]).unwrap_or(0.)).into());
         ui.set_progress(fraction as f32);
         ui.set_layers(
             match (
@@ -2373,6 +2395,32 @@ impl State {
         self.script_with_changes(ui, command, vec![change]);
     }
 
+    /// Babystep the Z gcode offset. The nozzle only moves along when Z is homed,
+    /// because Klipper rejects MOVE=1 otherwise.
+    fn adjust_z_offset(&self, ui: &Moondash, action: &str, argument: &str) {
+        let current = number(&self.object("gcode_move")["homing_origin"][2]).unwrap_or(0.);
+        let target = if action == "z-offset-reset" {
+            0.
+        } else {
+            match argument.trim().replace(',', ".").parse::<f64>() {
+                Ok(delta) if delta.is_finite() && delta.abs() <= 1. => current + delta,
+                _ => return,
+            }
+        };
+        let homed = self.object("toolhead")["homed_axes"]
+            .as_str()
+            .is_some_and(|axes| axes.contains('z'));
+        let mut command = format!("SET_GCODE_OFFSET Z={target:.3}");
+        if homed {
+            command.push_str(" MOVE=1");
+        }
+        self.script_with_changes(
+            ui,
+            command,
+            vec![Change::number("Z offset", Some(current), target, 3, " mm")],
+        );
+    }
+
     fn flow_change(&self, target: f64, precision: usize) -> Change {
         let current =
             number(&self.object("gcode_move")["extrude_factor"]).map(|value| value * 100.);
@@ -2473,12 +2521,14 @@ impl State {
             .filter_map(|((radius, percent), color)| Some((radius, 0., percent? / 100., color)))
             .collect::<Vec<_>>();
         ui.set_resource_host_chart(resources::ring_chart(&radii, &arcs, track));
-        let metric = |label: &str, value: String, detail: String, color| ResourceMetric {
-            label: tr(ui, label).into(),
-            value: value.into(),
-            detail: detail.into(),
-            color,
-        };
+        let metric =
+            |icon: &str, label: &str, value: String, detail: String, color| ResourceMetric {
+                icon: icons::glyph(icon),
+                label: tr(ui, label).into(),
+                value: value.into(),
+                detail: detail.into(),
+                color,
+            };
         let missing = "—".to_owned();
         let temperature = host
             .cpu_temperature
@@ -2501,6 +2551,7 @@ impl State {
         };
         ui.set_resource_metrics(ModelRc::new(VecModel::from(vec![
             metric(
+                "cpu-64-bit",
                 "cpu_usage",
                 host.cpu_usage
                     .map_or_else(|| missing.clone(), |value| format!("{value:.1}%")),
@@ -2508,6 +2559,7 @@ impl State {
                 palette.get_accent(),
             ),
             metric(
+                "memory",
                 "ram_usage",
                 host.memory_usage
                     .map_or_else(|| missing.clone(), |value| format!("{value:.1}%")),
@@ -2515,6 +2567,7 @@ impl State {
                 palette.get_secondary(),
             ),
             metric(
+                "harddisk",
                 "storage",
                 host.storage_usage
                     .map_or_else(|| missing.clone(), |value| format!("{value:.1}%")),
@@ -3920,6 +3973,7 @@ impl State {
                     "QUAD_GANTRY_LEVEL"
                 },
             ),
+            "z-offset-adjust" | "z-offset-reset" => self.adjust_z_offset(ui, action, argument),
             "set-flow" | "set-advance" | "set-smooth" => {
                 if let Ok(value) = argument.trim().replace(',', ".").parse::<f64>()
                     && value.is_finite()

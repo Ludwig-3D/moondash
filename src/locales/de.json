@@ -4,6 +4,7 @@
   "active_bed_mesh": "Aktives Mesh",
   "add_shortcut": "Kurzbefehl hinzufügen",
   "add_to_queue": "Anreihen",
+  "advance": "Vorschub",
   "advanced_state": "Statistiken für Nerds",
   "afc_available": "AFC verfügbar",
   "after_a_moondash_package_update": "Nach einem Moondash-Paketupdate",
@@ -288,6 +289,7 @@
   "skip_object_question": "Objekt überspringen?",
   "sleep": "Standby",
   "sleep_display": "Display ausschalten",
+  "smooth_time_seconds": "Glättungszeit (s)",
   "software_updates": "Software-Updates",
   "space": "Leerzeichen",
   "ssid": "SSID",
@@ -347,5 +349,6 @@
   "wifi_scan_cached": "Die letzten Suchergebnisse werden angezeigt. Bitte versuche es gleich erneut.",
   "wifi_scanning": "WLAN-Netzwerke werden gesucht…",
   "wired": "Kabelgebunden",
+  "z_offset": "Z-Offset",
   "z_tilt": "Z-Neigung"
 }

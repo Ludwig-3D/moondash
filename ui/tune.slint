@@ -1,5 +1,6 @@
 import { I18n } from "i18n.slint";
-import { ScrollView, LineEdit } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
+import { GaugeStepButton, RangeGauge } from "percent-gauge.slint";
 import { Icons } from "icons.slint";
 import { SpinningFan } from "spinning-fan.slint";
 import { Palette, Row, Label, Mdi, Tile } from "widgets.slint";
@@ -197,72 +198,388 @@ export component MotionPanel inherits Rectangle {
     }
 }
 
-component Adjustment inherits Rectangle {
-    in property <string> label;
-    in property <string> current;
-    in property <[string]> steps;
-    in property <bool> enabled;
-    callback apply(string);
-    border-radius: 6px;
+// Shared look for the cards on the print options page.
+component OptionCard inherits Rectangle {
+    border-radius: 10px;
     background: Palette.surface;
-    min-height: 96px;
+}
 
-    changed current => { field.text = root.current; }
+// Card title row; extra elements (e.g. apply buttons) go on the right.
+component CardHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> icon;
+    in property <string> detail;
+    height: 32px;
+    vertical-stretch: 0;
+    spacing: 8px;
+    Mdi { text: root.icon; font-size: 20px; width: 22px; color: Palette.muted; }
+    Label { text: root.title; font-size: 17px; font-weight: 600; horizontal-stretch: 1; }
+    if root.detail != "": Label { text: root.detail; color: Palette.muted; font-size: 12px; }
+    @children
+}
 
-    VerticalLayout {
-        padding: 10px;
-        spacing: 9px;
-        Label { text: root.label; font-weight: 600; font-size: 17px; }
-        HorizontalLayout {
-            spacing: 5px;
-            for step in [root.steps[0], root.steps[1], root.steps[2]]: Tile {
-                label: (step.starts-with("-") ? "" : "+") + step;
-                enabled: root.enabled;
-                clicked => { field.text = round((field.text.to-float() + step.to-float()) * 1000) / 1000; }
-            }
-            field := LineEdit { text: root.current; horizontal-stretch: 1; enabled: root.enabled; }
-            for step in [root.steps[3], root.steps[4], root.steps[5]]: Tile {
-                label: "+" + step;
-                enabled: root.enabled;
-                clicked => { field.text = round((field.text.to-float() + step.to-float()) * 1000) / 1000; }
-            }
-            Tile {
-                icon: Icons.check; active: true; enabled: root.enabled;
-                clicked => { root.apply(field.text); }
+// Small round reset button used inside value boxes.
+component ResetButton inherits Tile {
+    width: 36px;
+    height: 36px;
+    icon: Icons.restore;
+    fill: Palette.ink.transparentize(92%);
+    accessible-role: button;
+    accessible-label: I18n.text("reset");
+}
+
+// Value box: label on the left, big number and reset button on the right.
+component ValueBox inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> can-reset;
+    callback reset;
+    height: 50px;
+    vertical-stretch: 0;
+    border-radius: 8px;
+    background: Palette.raised;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 7px;
+        spacing: 10px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Label { text: root.label; color: Palette.muted; font-size: 13px; }
+        }
+        Label {
+            text: root.value;
+            font-size: 24px;
+            font-weight: 700;
+            color: Palette.ink;
+        }
+        VerticalLayout {
+            alignment: center;
+            ResetButton {
+                enabled: root.can-reset;
+                clicked => { root.reset(); }
             }
         }
     }
 }
 
-export component PrintOptions inherits ScrollView {
+// Row of step buttons. 38px tall by default; grows (up to 60px) when the row
+// is given vertical-stretch, so a card can fill spare height with bigger targets.
+component StepRow inherits HorizontalLayout {
+    in property <[float]> steps;
+    in property <bool> enabled;
+    in property <bool> repeat: true;
+    callback step(float);
+    vertical-stretch: 0;
+    spacing: 6px;
+    for delta in root.steps: Rectangle {
+        horizontal-stretch: 1;
+        min-height: 38px;
+        max-height: 60px;
+        GaugeStepButton {
+            width: parent.width;
+            height: parent.height;
+            caption: (delta < 0 ? "−" : "+") + abs(delta);
+            accent: delta > 0;
+            enabled: root.enabled;
+            repeat-on-hold: root.repeat;
+            clicked => { root.step(delta); }
+        }
+    }
+}
 
+// Fixed three decimals; Slint's float-to-string drops trailing zeros.
+global Format {
+    public pure function three(value: float) -> string {
+        return (value < -0.0005 ? "−" : "")
+            + floor(round(abs(value) * 1000) / 1000) + "."
+            + (mod(round(abs(value) * 1000), 1000) < 10 ? "00" : mod(round(abs(value) * 1000), 1000) < 100 ? "0" : "")
+            + mod(round(abs(value) * 1000), 1000);
+    }
+}
+
+// Flow (extrusion multiplier) as a dial around 100 %, with red zones at both ends.
+component FlowCard inherits OptionCard {
+    in property <string> current;
+    in property <bool> enabled;
+    callback apply(string);
+
+    private property <int> current-value: round(root.current.to-float());
+    private property <int> pending: -1;
+    private property <bool> dirty;
+    private property <bool> sent;
+    private property <int> shown: root.pending >= 0 ? root.pending : root.current-value;
+    // Changes are sent directly. While a button is held, at most one command goes
+    // out every 350 ms; the shown value then waits up to 2 s for Klipper to confirm
+    // it before falling back to the reported value.
+    changed current-value => {
+        if !root.dirty && root.pending == root.current-value { root.pending = -1; root.sent = false; }
+    }
+
+    function set-pending(value: int) {
+        root.pending = value;
+        root.dirty = true;
+    }
+
+    function step(delta: int) {
+        root.set-pending(clamp(root.shown + delta, 1, 300));
+    }
+
+    Timer {
+        interval: 350ms;
+        running: root.dirty;
+        triggered => { root.dirty = false; root.sent = true; root.apply(root.pending); }
+    }
+    Timer {
+        interval: 2s;
+        running: root.sent && !root.dirty;
+        triggered => { root.sent = false; root.pending = -1; }
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 8px;
+        spacing: 6px;
+
+        CardHeader {
+            title: I18n.text("flow");
+            icon: Icons.printer-3d-nozzle-outline;
+        }
+
+        body := Rectangle {
+            vertical-stretch: 1;
+            min-height: 140px;
+
+            dial := RangeGauge {
+                width: min(body.width, body.height * 320 / 246);
+                height: self.width * 246 / 320;
+                x: (body.width - self.width) / 2;
+                y: (body.height - self.height) / 2;
+                value: root.shown;
+                readout: root.shown + "%";
+                warn-low: 80;
+                warn-high: 120;
+            }
+
+            Tile {
+                width: 80px;
+                height: 30px;
+                x: (body.width - self.width) / 2;
+                y: dial.y + dial.height * 190 / 246;
+                icon: Icons.restore;
+                icon-size: 16px;
+                label: "100%";
+                fill: Palette.ink.transparentize(92%);
+                enabled: root.enabled && root.shown != 100;
+                accessible-role: button;
+                accessible-label: I18n.text("reset");
+                clicked => { root.set-pending(100); }
+            }
+        }
+
+        StepRow {
+            steps: [-10, -5, -1, 1, 5, 10];
+            enabled: root.enabled;
+            step(delta) => { root.step(delta); }
+        }
+    }
+}
+
+// Z offset babysteps apply immediately, as in Mainsail/Fluidd.
+component ZOffsetCard inherits OptionCard {
+    in property <string> current;
+    in property <bool> enabled;
+    callback adjust(string);
+    callback reset;
+
+    private property <float> value: root.current.to-float();
+
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 6px;
+        spacing: 6px;
+
+        CardHeader { title: I18n.text("z_offset"); icon: Icons.axis-z-arrow; }
+        ValueBox {
+            label: "mm";
+            value: Format.three(root.value);
+            can-reset: root.enabled && abs(root.value) > 0.0005;
+            reset => { root.reset(); }
+        }
+        StepRow {
+            steps: [-0.025, -0.005, 0.005, 0.025];
+            enabled: root.enabled;
+            step(delta) => { root.adjust(delta); }
+        }
+    }
+}
+
+// One pressure-advance value with its own reset target.
+component PaField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> current;
+    in property <string> default;
+    in property <float> maximum;
+    in property <bool> enabled;
+    callback apply(string);
+
+    private property <float> current-value: round(root.current.to-float() * 1000) / 1000;
+    private property <float> default-value: round(root.default.to-float() * 1000) / 1000;
+    private property <float> pending: -1;
+    private property <bool> dirty;
+    private property <bool> sent;
+    private property <float> shown: root.pending >= 0 ? root.pending : root.current-value;
+    // Changes are sent directly. While a button is held, at most one command goes
+    // out every 350 ms; the shown value then waits up to 2 s for Klipper to confirm
+    // it before falling back to the reported value.
+    changed current-value => {
+        if !root.dirty && abs(root.pending - root.current-value) < 0.0005 { root.pending = -1; root.sent = false; }
+    }
+
+    function set-pending(value: float) {
+        root.pending = value;
+        root.dirty = true;
+    }
+
+    function step(delta: float) {
+        root.set-pending(clamp(round((root.shown + delta) * 1000) / 1000, 0, root.maximum));
+    }
+
+    Timer {
+        interval: 350ms;
+        running: root.dirty;
+        triggered => { root.dirty = false; root.sent = true; root.apply(Format.three(root.pending)); }
+    }
+    Timer {
+        interval: 2s;
+        running: root.sent && !root.dirty;
+        triggered => { root.sent = false; root.pending = -1; }
+    }
+
+    spacing: 6px;
+
+    ValueBox {
+        label: root.label;
+        value: Format.three(root.shown);
+        can-reset: root.enabled && abs(root.shown - root.default-value) > 0.0005;
+        reset => { root.set-pending(root.default-value); }
+    }
+    StepRow {
+        vertical-stretch: 1;
+        steps: [-0.01, -0.001, 0.001, 0.01];
+        enabled: root.enabled;
+        step(delta) => { root.step(delta); }
+    }
+}
+
+component PressureAdvanceCard inherits OptionCard {
+    in property <string> advance;
+    in property <string> smooth;
+    in property <string> advance-default;
+    in property <string> smooth-default;
+    in property <bool> enabled;
+    callback apply(string, string);
+
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 6px;
+        spacing: 6px;
+
+        CardHeader { title: I18n.text("pressure_advance"); icon: Icons.sine-wave; }
+
+        PaField {
+            label: I18n.text("advance");
+            current: root.advance;
+            default: root.advance-default;
+            maximum: 1;
+            enabled: root.enabled;
+            apply(value) => { root.apply("set-advance", value); }
+        }
+        PaField {
+            label: I18n.text("smooth_time_seconds");
+            current: root.smooth;
+            default: root.smooth-default;
+            maximum: 0.2;
+            enabled: root.enabled;
+            apply(value) => { root.apply("set-smooth", value); }
+        }
+    }
+}
+
+export component PrintOptions inherits ScrollView {
     in property <string> flow;
     in property <string> advance;
     in property <string> smooth;
+    in property <string> advance-default;
+    in property <string> smooth-default;
+    in property <string> z-offset;
     callback action(string, string);
 
-    VerticalLayout {
-        spacing: 8px;
-        Adjustment {
-            label: I18n.text("flow");
-            current: root.flow;
-            enabled: root.enabled;
-            steps: ["-10", "-5", "-1", "1", "5", "10"];
-            apply(value) => { root.action("set-flow", value); }
+    private property <bool> wide: self.visible-width >= 640px;
+    horizontal-scrollbar-policy: always-off;
+    // Fill the page; scroll only when the cards' minimum size no longer fits.
+    private property <length> needed: root.wide ? wide-layout.min-height : narrow-layout.min-height;
+    content-height: max(self.visible-height, root.needed);
+
+    Rectangle {
+        width: parent.width;
+        height: max(root.visible-height, root.needed);
+
+        wide-layout := HorizontalLayout {
+            visible: root.wide;
+            spacing: 12px;
+            FlowCard {
+                horizontal-stretch: 1.15;
+                current: root.flow;
+                enabled: root.enabled;
+                apply(value) => { root.action("set-flow", value); }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 12px;
+                ZOffsetCard {
+                    vertical-stretch: 0;
+                    current: root.z-offset;
+                    enabled: root.enabled;
+                    adjust(delta) => { root.action("z-offset-adjust", delta); }
+                    reset => { root.action("z-offset-reset", ""); }
+                }
+                PressureAdvanceCard {
+                    vertical-stretch: 1;
+                    advance: root.advance;
+                    smooth: root.smooth;
+                    advance-default: root.advance-default;
+                    smooth-default: root.smooth-default;
+                    enabled: root.enabled;
+                    apply(name, value) => { root.action(name, value); }
+                }
+            }
         }
-        Adjustment {
-            label: I18n.text("pressure_advance");
-            current: root.advance;
-            enabled: root.enabled;
-            steps: ["-0.01", "-0.005", "-0.001", "0.001", "0.005", "0.01"];
-            apply(value) => { root.action("set-advance", value); }
-        }
-        Adjustment {
-            label: I18n.text("pa_smooth_time");
-            current: root.smooth;
-            enabled: root.enabled;
-            steps: ["-0.01", "-0.005", "-0.001", "0.001", "0.005", "0.01"];
-            apply(value) => { root.action("set-smooth", value); }
+
+        narrow-layout := VerticalLayout {
+            visible: !root.wide;
+            spacing: 12px;
+            FlowCard {
+                min-height: 300px;
+                current: root.flow;
+                enabled: root.enabled;
+                apply(value) => { root.action("set-flow", value); }
+            }
+            ZOffsetCard {
+                current: root.z-offset;
+                enabled: root.enabled;
+                adjust(delta) => { root.action("z-offset-adjust", delta); }
+                reset => { root.action("z-offset-reset", ""); }
+            }
+            PressureAdvanceCard {
+                advance: root.advance;
+                smooth: root.smooth;
+                advance-default: root.advance-default;
+                smooth-default: root.smooth-default;
+                enabled: root.enabled;
+                apply(name, value) => { root.action(name, value); }
+            }
         }
     }
 }

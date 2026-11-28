@@ -110,6 +110,9 @@ export component Moondash inherits Window {
     in property <string> flow: "100";
     in property <string> advance: "0";
     in property <string> smooth: "0";
+    in property <string> advance-default: "0";
+    in property <string> smooth-default: "0.040";
+    in property <string> z-offset: "0.000";
     in property <[Row]> motion-controls;
     in property <[FilamentSensor]> sensors;
     in property <[Lane]> afc-lanes;
@@ -439,6 +442,9 @@ export component Moondash inherits Window {
                 flow: root.flow;
                 advance: root.advance;
                 smooth: root.smooth;
+                advance-default: root.advance-default;
+                smooth-default: root.smooth-default;
+                z-offset: root.z-offset;
                 action(name, argument) => { root.action(name, argument); }
             }
 

@@ -4,6 +4,7 @@
   "active_bed_mesh": "Active mesh",
   "add_shortcut": "Add shortcut",
   "add_to_queue": "Add to queue",
+  "advance": "Advance",
   "advanced_state": "Stats for Nerds",
   "afc_available": "AFC available",
   "after_a_moondash_package_update": "After a Moondash package update",
@@ -288,6 +289,7 @@
   "skip_object_question": "Skip object?",
   "sleep": "Sleep",
   "sleep_display": "Sleep display",
+  "smooth_time_seconds": "Smooth time (s)",
   "software_updates": "Software updates",
   "space": "Space",
   "ssid": "SSID",
@@ -347,5 +349,6 @@
   "wifi_scan_cached": "Showing the last scan results. Try again shortly to refresh.",
   "wifi_scanning": "Scanning for Wi-Fi networks…",
   "wired": "Wired",
+  "z_offset": "Z offset",
   "z_tilt": "Z Tilt"
 }

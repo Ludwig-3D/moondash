@@ -52,16 +52,17 @@ jobs:
             | tr -d '"')
           test -n "$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      # Downloaded crates are the same for every architecture, so all jobs share them.
-      # Older entries are a fine starting point after a lockfile change.
+      # Downloaded crates. One cache per architecture: with a shared key the three jobs
+      # race to save the same entry and the losers save nothing. Older entries are a
+      # fine starting point after a lockfile change.
       - uses: actions/cache/restore@v6
         id: crates-cache
         with:
           path: |
             .cargo-home/registry/index
             .cargo-home/registry/cache
-          key: cargo-crates-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-crates-
+          key: cargo-crates-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-crates-${{ matrix.arch }}-
       # Compiled dependencies, restored only on an exact match: building on top of an
       # older cache would pile up stale artifacts until GitHub evicts it.
       - uses: actions/cache/restore@v6
@@ -126,7 +127,7 @@ jobs:
       # Saved right after the build rather than at the end of the job, so a failing
       # upload or a cancelled run doesn't throw away the downloaded crates.
       - uses: actions/cache/save@v6
-        if: always() && steps.crates-cache.outputs.cache-hit != 'true' && hashFiles('.cargo-home/registry/cache/**') != ''
+        if: always() && steps.crates-cache.outputs.cache-hit != 'true'
         with:
           path: |
             .cargo-home/registry/index

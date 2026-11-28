@@ -5,7 +5,8 @@ binary=${1:-target/release/moondash}
 output=${2:-dist-artifacts}
 suite=${3:-}
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml)
-arch=$(dpkg --print-architecture)
+# DEB_ARCH overrides the host architecture when packaging a cross-compiled binary.
+arch=${DEB_ARCH:-$(dpkg --print-architecture)}
 stem="moondash_${version}${suite:+.$suite}_${arch}"
 
 stage=$(mktemp -d)

@@ -41,25 +41,45 @@ jobs:
       BUILD_SUITES: 'bookworm trixie'
     steps:
       - uses: actions/checkout@v7
-      # Downloaded crates and compiled dependencies, so later builds only recompile Moondash.
+      # The container installs exactly this version, and the build cache key includes
+      # it: a newer rustc can't reuse old artifacts, so a key without it would keep
+      # restoring a useless cache and never save a fresh one.
+      - name: Pick the Rust toolchain
+        id: rust
+        run: |
+          version=$(curl -fsSL https://static.rust-lang.org/dist/channel-rust-stable.toml \
+            | awk '/^\[pkg\.rustc\]/ { f = 1 } f && /^version = / && !v { v = $3 } END { print v }' \
+            | tr -d '"')
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # Downloaded crates are the same for every architecture, so all jobs share them.
+      # Older entries are a fine starting point after a lockfile change.
       - uses: actions/cache@v6
         with:
           path: |
             .cargo-home/registry/index
             .cargo-home/registry/cache
             .cargo-home/git/db
-            target
-          key: package-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: package-${{ matrix.arch }}-
+          key: cargo-crates-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-crates-
+      # Compiled dependencies, restored only on an exact match: building on top of an
+      # older cache would pile up stale artifacts until GitHub evicts it.
+      - uses: actions/cache/restore@v6
+        id: build-cache
+        with:
+          path: target
+          key: build-${{ matrix.arch }}-rust${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
       - name: Build and package
         env:
           BUILD_PLATFORM: ${{ matrix.platform }}
           BUILD_ARCH: ${{ matrix.arch }}
           BUILD_TARGET: ${{ matrix.target }}
           BUILD_TRIPLE: ${{ matrix.triple }}
+          RUST_VERSION: ${{ steps.rust.outputs.version }}
         run: |
           docker run --rm --platform "$BUILD_PLATFORM" \
-            -e BUILD_SUITES -e BUILD_ARCH -e BUILD_TARGET -e BUILD_TRIPLE \
+            -e BUILD_SUITES -e BUILD_ARCH -e BUILD_TARGET -e BUILD_TRIPLE -e RUST_VERSION \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             -e CARGO_HOME=/work/.cargo-home -v "$PWD:/work" -w /work "$BUILD_IMAGE" sh -ec '
               packages="ca-certificates curl build-essential pkg-config"
               if [ -n "$BUILD_TARGET" ]; then
@@ -70,8 +90,15 @@ jobs:
               fi
               apt-get update
               apt-get install -y --no-install-recommends $packages
+              # fontconfig-sys reruns its build script when the library directory changes
+              # (cross builds record /usr/lib/<triple>), and Cargo checks every file inside
+              # it. A fresh container creates some of those files anew, which would rebuild
+              # fontconfig-sys and everything above it (Slint) on every run.
+              find "/usr/lib/$(gcc -dumpmachine)" ${BUILD_TRIPLE:+"/usr/lib/$BUILD_TRIPLE"} \
+                -exec touch -h -d 2000-01-01 {} +
               curl --proto "=https" --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup.sh
-              sh /tmp/rustup.sh -y --profile minimal --no-modify-path ${BUILD_TARGET:+--target "$BUILD_TARGET"}
+              sh /tmp/rustup.sh -y --profile minimal --no-modify-path \
+                --default-toolchain "$RUST_VERSION" ${BUILD_TARGET:+--target "$BUILD_TARGET"}
               . "$CARGO_HOME/env"
               if [ -n "$BUILD_TARGET" ]; then
                 target_env=$(echo "$BUILD_TARGET" | tr "a-z-" "A-Z_")
@@ -90,7 +117,17 @@ jobs:
               for suite in $BUILD_SUITES; do
                 DEB_ARCH="$BUILD_ARCH" scripts/package-deb.sh "$binary" dist-artifacts "$suite"
               done
+              # Moondash itself is rebuilt on every run; keep it out of the cache.
+              find target -maxdepth 4 \( -name "moondash-*" -o -path "*/build/moondash" \) -prune -exec rm -rf {} +
+              rm -f "$binary"
+              # Hand everything back to the runner user so the cache steps can read it.
+              chown -R "$HOST_UID:$HOST_GID" target .cargo-home dist-artifacts
             '
+      - uses: actions/cache/save@v6
+        if: steps.build-cache.outputs.cache-hit != 'true'
+        with:
+          path: target
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v7
         with:
           name: moondash-${{ matrix.arch }}

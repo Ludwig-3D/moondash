@@ -54,7 +54,7 @@ fn options() -> Result<Option<Options>, String> {
         match key.as_str() {
             "-h" | "--help" => {
                 println!(
-                    "Moondash {}\n\nUsage: moondash [--fullscreen] [--app-config PATH] [--renderer vulkan|opengl|software]\n\nBy default Moondash tries Vulkan, OpenGL, then software.",
+                    "Moondash {}\n\nUsage: moondash [--fullscreen] [--app-config PATH] [--renderer vulkan|opengl|software]\n\nBy default Moondash uses the renderer from the settings (system.renderer:\nauto = OpenGL, vulkan, or software) and falls back to the next one if it fails.\n--renderer forces one renderer without fallback.",
                     version::current_version()
                 );
                 return Ok(None);
@@ -117,13 +117,18 @@ fn main() -> ExitCode {
     let (renderer, source) = match (options.renderer, fallback) {
         (Some(renderer), _) => (renderer, "argument"),
         (None, Some(renderer)) => (renderer, "fallback"),
-        (None, None) => (Renderer::Vulkan, "default"),
+        (None, None) => (configured_renderer(&options.config), "setting"),
     };
     renderer::record_selection(renderer, source);
     let started = Rc::new(Cell::new(false));
     log::info!(target: "moondash::renderer", "trying {}", renderer.name());
 
     match run(&options, renderer, started.clone()) {
+        Ok(()) if renderer::restart_requested() => {
+            log::info!(target: "moondash::renderer", "restarting to apply renderer setting");
+            relaunch(None);
+            ExitCode::FAILURE
+        }
         Ok(()) => {
             log::info!("application exited");
             ExitCode::SUCCESS
@@ -134,27 +139,45 @@ fn main() -> ExitCode {
                 && !started.get()
                 && let Some(next) = renderer.next()
             {
-                // Slint installs its platform once and Winit cannot recreate its event loop.
-                // exec starts the next attempt with a clean graphics stack under the same PID.
-                use std::os::unix::process::CommandExt;
                 log::info!(target: "moondash::renderer", "falling back to {}", next.name());
-                log::logger().flush();
-                match std::env::current_exe() {
-                    Ok(executable) => {
-                        let error = std::process::Command::new(executable)
-                            .args(std::env::args_os().skip(1))
-                            .env(RETRY_RENDERER, next.name())
-                            .exec();
-                        log::error!(target: "moondash::renderer", "could not start {}: {error}", next.name());
-                    }
-                    Err(error) => {
-                        log::error!(target: "moondash::renderer", "could not resolve executable: {error}")
-                    }
-                }
+                relaunch(Some(next));
             }
             ExitCode::FAILURE
         }
     }
+}
+
+/// Renderer selected in the settings; unreadable configs use the default.
+fn configured_renderer(path: &std::path::Path) -> Renderer {
+    let config = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| config::parse(&text).ok())
+        .unwrap_or_else(config::default_config);
+    Renderer::from_setting(&config)
+}
+
+/// Replace this process with a fresh Moondash, either trying `fallback` next or,
+/// with `None`, starting over from the configured renderer. Slint installs its
+/// platform once and Winit cannot recreate its event loop, so exec gives the next
+/// attempt a clean graphics stack under the same PID. Returns only on failure.
+fn relaunch(fallback: Option<Renderer>) {
+    use std::os::unix::process::CommandExt;
+    log::logger().flush();
+    let executable = match std::env::current_exe() {
+        Ok(executable) => executable,
+        Err(error) => {
+            log::error!(target: "moondash::renderer", "could not resolve executable: {error}");
+            return;
+        }
+    };
+    let mut command = std::process::Command::new(executable);
+    command.args(std::env::args_os().skip(1));
+    match fallback {
+        Some(next) => command.env(RETRY_RENDERER, next.name()),
+        None => command.env_remove(RETRY_RENDERER),
+    };
+    let error = command.exec();
+    log::error!(target: "moondash::renderer", "could not restart Moondash: {error}");
 }
 
 fn run(
@@ -172,5 +195,9 @@ fn run(
     let _app = app::start(&ui, options.config.clone(), runtime.handle().clone())?;
     renderer.watch_first_frame(&ui, started, _app.mesh_scene.clone())?;
     ui.run()?;
+    if renderer::restart_requested() {
+        // Don't wait for blocking tasks (D-Bus, webcam decoding); exec replaces the process.
+        runtime.shutdown_background();
+    }
     Ok(())
 }

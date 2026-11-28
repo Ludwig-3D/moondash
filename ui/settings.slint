@@ -198,6 +198,16 @@ export component ConfigForm inherits Rectangle {
                     ];
                     open(options, selected, x, y, width) => { root.open-menu(entry.action, options, selected, x, y, width); }
                 }
+                if entry.action == "config-renderer": SettingSelect {
+                    label: entry.title;
+                    selected: entry.argument == "vulkan" ? 1 : entry.argument == "software" ? 2 : 0;
+                    options: [
+                        { label: I18n.text("renderer_auto"), value: "auto" },
+                        { label: I18n.text("renderer_vulkan"), value: "vulkan" },
+                        { label: I18n.text("renderer_software"), value: "software" },
+                    ];
+                    open(options, selected, x, y, width) => { root.open-menu(entry.action, options, selected, x, y, width); }
+                }
                 if entry.action == "config-timeout": SettingSelect {
                     label: entry.title;
                     selected: entry.argument == "60" ? 0 : entry.argument == "300" ? 1 : entry.argument == "900" ? 2

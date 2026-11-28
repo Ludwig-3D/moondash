@@ -125,6 +125,7 @@ pub(super) fn setting_name(path: &str) -> &str {
         "system.display_profile" => "Display profile",
         "system.use_idle_timeout" => "Display idle timeout",
         "system.idle_timeout" => "Idle timeout duration",
+        "system.renderer" => "Renderer",
         "websocket.ip" => "Moonraker address",
         _ => "Setting",
     }
@@ -143,6 +144,9 @@ pub(super) fn setting_value(path: &str, config: &serde_json::Value) -> Option<St
             Some("de") => "German".into(),
             _ => "System default".into(),
         },
+        "system.renderer" => crate::renderer::Renderer::from_setting(config)
+            .setting_name()
+            .into(),
         "system.display_profile" => {
             match value.as_str().or_else(|| config["styling"][key].as_str()) {
                 Some(profile @ ("small" | "normal" | "highres")) => profile.into(),

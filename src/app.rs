@@ -12,7 +12,7 @@ use crate::{
     logging::Change,
     mesh_view,
     moonraker::{self, Call, Event},
-    network, resources, shortcuts, theme, tools, updates, version, wayland_power, webcam,
+    network, renderer, resources, shortcuts, theme, tools, updates, version, wayland_power, webcam,
 };
 use serde_json::{Map, Value, json};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -2863,6 +2863,13 @@ impl State {
                         .unwrap_or("auto"),
                     "",
                 ));
+                rows.push(row(
+                    tr(ui, "renderer"),
+                    "",
+                    "config-renderer",
+                    renderer::Renderer::from_setting(&self.config).setting_name(),
+                    "",
+                ));
                 let mut idle = row(
                     tr(ui, "display_idle_timeout"),
                     "",
@@ -3821,6 +3828,21 @@ impl State {
             }
             "config-profile" if matches!(argument, "auto" | "small" | "normal" | "highres") => {
                 self.change_setting(ui, "system.display_profile", argument);
+            }
+            "config-renderer" if matches!(argument, "auto" | "vulkan" | "software") => {
+                if let Err(error) = self.save_setting(ui, "system.renderer", argument) {
+                    ui.set_message(error.into());
+                    return;
+                }
+                let wanted = renderer::Renderer::from_setting(&self.config);
+                match renderer::active() {
+                    Some((_, true)) => {
+                        log::warn!(target: "moondash::renderer", "--renderer overrides the renderer setting");
+                        ui.set_message(tr(ui, "renderer_forced_by_argument").into());
+                    }
+                    Some((running, false)) if running == wanted => {}
+                    _ => renderer::request_restart(),
+                }
             }
             "config-timeout" if matches!(argument, "60" | "300" | "900" | "1800" | "3600") => {
                 self.change_setting(ui, "system.idle_timeout", argument);

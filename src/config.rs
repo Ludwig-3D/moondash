@@ -21,7 +21,8 @@ pub fn default_config() -> Value {
             "language": "en",
             "idle_timeout": 900,
             "idle_unlock": 500,
-            "use_idle_timeout": true
+            "use_idle_timeout": true,
+            "renderer": "auto"
         }
     })
 }

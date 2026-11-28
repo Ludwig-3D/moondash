@@ -62,6 +62,18 @@ fn connection_error(error: &tokio_tungstenite::tungstenite::Error) -> String {
     }
 }
 
+/// Moonraker answers a lookup of a key or namespace that was never written with a
+/// 404, which its JSON-RPC layer reports as -32601. That is an expected empty
+/// result (e.g. on a fresh install), not a failure worth warning about.
+fn is_missing_database_item(method: &str, error: &Value) -> bool {
+    method == "server.database.get_item"
+        && matches!(error["code"].as_i64(), Some(-32601 | 404))
+        && error["message"]
+            .as_str()
+            .map(str::to_ascii_lowercase)
+            .is_some_and(|message| message.contains("namespace") && message.ends_with("not found"))
+}
+
 fn session_error(error: &str) -> &str {
     match error {
         "Moonraker stopped responding" => "server stopped responding",
@@ -298,7 +310,11 @@ async fn session(
                     };
                     if result.is_err() {
                         let code = value["error"]["code"].as_i64();
-                        log::warn!("request method={method} failed code={code:?} elapsed_ms={elapsed}");
+                        if is_missing_database_item(method, &value["error"]) {
+                            log::debug!("request method={method} found no stored value elapsed_ms={elapsed}");
+                        } else {
+                            log::warn!("request method={method} failed code={code:?} elapsed_ms={elapsed}");
+                        }
                         for change in changes {
                             log::warn!(target: "moondash::settings", "Could not confirm {} change", change.label);
                         }
@@ -416,6 +432,24 @@ fn update_status(status: &mut Map<String, Value>, delta: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_database_item_is_not_a_failure() {
+        let missing = json!({"code": -32601, "message": "Key 'notification_dismissals' in namespace 'moondash' not found"});
+        assert!(is_missing_database_item(
+            "server.database.get_item",
+            &missing
+        ));
+        assert!(!is_missing_database_item(
+            "server.database.post_item",
+            &missing
+        ));
+        let unknown = json!({"code": -32601, "message": "Method not found"});
+        assert!(!is_missing_database_item(
+            "server.database.get_item",
+            &unknown
+        ));
+    }
 
     #[test]
     fn websocket_and_http_urls_preserve_reverse_proxy_prefix() {

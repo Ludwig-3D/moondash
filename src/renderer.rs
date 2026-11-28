@@ -13,12 +13,33 @@ use std::{
 static SELECTION: Mutex<Option<(Renderer, &'static str)>> = Mutex::new(None);
 static GRAPHICS: Mutex<Option<Value>> = Mutex::new(None);
 static PRESENTED: AtomicBool = AtomicBool::new(false);
+static RESTART: AtomicBool = AtomicBool::new(false);
 
-/// Remember which renderer runs and why (`source` is "argument", "fallback" or "default").
+/// Remember which renderer runs and why (`source` is "argument", "fallback" or "setting").
 pub fn record_selection(renderer: Renderer, source: &'static str) {
     if let Ok(mut selection) = SELECTION.lock() {
         *selection = Some((renderer, source));
     }
+}
+
+/// The running renderer and whether it was forced with `--renderer`.
+pub fn active() -> Option<(Renderer, bool)> {
+    SELECTION
+        .lock()
+        .ok()
+        .and_then(|selection| *selection)
+        .map(|(renderer, source)| (renderer, source == "argument"))
+}
+
+/// Leave the event loop so `main` starts Moondash again with the configured renderer.
+/// Slint installs its renderer once per process, so switching needs a fresh start.
+pub fn request_restart() {
+    RESTART.store(true, Ordering::Relaxed);
+    let _ = slint::quit_event_loop();
+}
+
+pub fn restart_requested() -> bool {
+    RESTART.load(Ordering::Relaxed)
 }
 
 fn record_graphics_api(api: &slint::GraphicsAPI) {
@@ -108,6 +129,27 @@ impl Renderer {
         }
     }
 
+    /// Renderer chosen in the settings (`system.renderer`): OpenGL unless the user
+    /// opted into Vulkan or forced software rendering. Vulkan is opt-in because
+    /// some drivers report success and still render garbage (the Pi 4's v3dv draws
+    /// nested rounded clips without content), which the runtime fallback can't detect.
+    pub fn from_setting(config: &Value) -> Self {
+        match config["system"]["renderer"].as_str() {
+            Some("vulkan") => Self::Vulkan,
+            Some("software") => Self::Software,
+            _ => Self::OpenGl,
+        }
+    }
+
+    /// Value of `system.renderer` that selects this renderer.
+    pub fn setting_name(self) -> &'static str {
+        match self {
+            Self::Vulkan => "vulkan",
+            Self::OpenGl => "auto",
+            Self::Software => "software",
+        }
+    }
+
     pub fn next(self) -> Option<Self> {
         match self {
             Self::Vulkan => Some(Self::OpenGl),
@@ -178,5 +220,41 @@ impl Renderer {
                 }
             })
             .map_err(|error| format!("GPU renderer unavailable: {error:?}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setting_selects_renderer_and_defaults_to_opengl() {
+        let with = |value: Value| json!({"system": {"renderer": value}});
+        assert_eq!(
+            Renderer::from_setting(&with(json!("vulkan"))),
+            Renderer::Vulkan
+        );
+        assert_eq!(
+            Renderer::from_setting(&with(json!("software"))),
+            Renderer::Software
+        );
+        assert_eq!(
+            Renderer::from_setting(&with(json!("auto"))),
+            Renderer::OpenGl
+        );
+        assert_eq!(
+            Renderer::from_setting(&with(json!("bogus"))),
+            Renderer::OpenGl
+        );
+        assert_eq!(
+            Renderer::from_setting(&crate::config::default_config()),
+            Renderer::OpenGl
+        );
+        for renderer in [Renderer::Vulkan, Renderer::OpenGl, Renderer::Software] {
+            assert_eq!(
+                Renderer::from_setting(&with(json!(renderer.setting_name()))),
+                renderer
+            );
+        }
     }
 }

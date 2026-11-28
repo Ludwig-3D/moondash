@@ -6,9 +6,9 @@ mod system;
 use crate::icons;
 use crate::print_files::{self, array};
 use crate::{
-    ColorSwatch, FilamentSensor, HistoryStatus, I18n, Lane, McuResource, Moondash, Notification,
-    Palette, PrintTool, ResourceMetric, Row, ShortcutOption, UpdateDetails, UpdateService,
-    WifiEntry, config, input_idle, locale,
+    ColorSwatch, FilamentSensor, HistoryStatus, I18n, Lane, McuResource, Moondash, Motion,
+    Notification, Palette, PrintTool, ResourceMetric, Row, ShortcutOption, UpdateDetails,
+    UpdateService, WifiEntry, config, input_idle, locale,
     logging::Change,
     mesh_view,
     moonraker::{self, Call, Event},
@@ -17,7 +17,7 @@ use crate::{
 use serde_json::{Map, Value, json};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     fs, io,
     path::{Path, PathBuf},
@@ -295,12 +295,19 @@ pub fn start(
     });
     ui.on_format_speed_percent(|percent| format_speed_percent(percent).into());
     let weak = ui.as_weak();
+    ui.global::<Motion>().on_fade_out(move || {
+        if let Some(ui) = weak.upgrade() {
+            snapshot_fade(&ui);
+        }
+    });
+    let weak = ui.as_weak();
     ui.on_dialog_close(move || {
         if let Some(ui) = weak.upgrade()
             && !ui.get_file_busy()
             && !ui.get_power_busy()
         {
             activity::closed(&ui.get_dialog_mode());
+            fade_dialog_out(&ui);
             ui.set_keyboard_target("".into());
             ui.set_dialog_mode("".into());
             ui.set_folder_picker(false);
@@ -477,6 +484,12 @@ impl State {
 
         let dark = self.config["styling"]["darkmode"].as_bool().unwrap_or(true);
         ui.set_dark(dark);
+        // The software renderer repaints whole regions per frame, too slow to animate.
+        let software = matches!(renderer::active(), Some((renderer::Renderer::Software, _)));
+        let animations = self.config["styling"]["animations"]
+            .as_bool()
+            .unwrap_or(true);
+        ui.global::<Motion>().set_enabled(animations && !software);
         let palette = ui.global::<Palette>();
         palette.set_dark(dark);
         let [primary, secondary] = theme::theme_defaults(dark);
@@ -597,9 +610,23 @@ impl State {
     fn navigate(&mut self, ui: &Moondash, page: &str, tab: &str) {
         log::info!(target: "moondash::ui", "Opened {}", activity::screen(page, tab));
         if ui.get_shortcut_editor() && (page, tab) != ("settings", "shortcuts") {
+            fade_dialog_out(ui);
             ui.set_shortcut_editor(false);
             ui.set_keyboard_target("".into());
         }
+        let (page_direction, tab_direction) = slide_direction((&self.page, &self.tab), (page, tab));
+        if (page_direction, tab_direction) != (0, 0) && ui.global::<Motion>().get_enabled() {
+            // Capture the screen being left before it changes, for the Wipe to slide out.
+            match ui.window().take_snapshot() {
+                Ok(pixels) => ui.set_transition_snapshot(Image::from_rgba8(pixels)),
+                Err(error) => {
+                    log::debug!(target: "moondash::ui", "no transition snapshot: {error}");
+                    ui.set_transition_snapshot(Image::default());
+                }
+            }
+        }
+        ui.set_page_direction(page_direction);
+        ui.set_tab_direction(tab_direction);
         self.page = page.into();
         self.tab = tab.into();
         ui.set_page(page.into());
@@ -739,6 +766,7 @@ impl State {
 
     fn close_mesh_view(&mut self, ui: &Moondash) {
         if self.mesh_surface.take().is_some() {
+            fade_dialog_out(ui);
             ui.set_tool_mesh_3d_open(false);
             self.mesh_scene.borrow_mut().set_geometry(None);
         }
@@ -2330,6 +2358,7 @@ impl State {
             ));
         }
         if commands.is_empty() {
+            fade_dialog_out(ui);
             ui.set_dialog_mode("".into());
         } else {
             self.submit_printer_setting(ui, commands.join("\n"), changes);
@@ -2870,6 +2899,18 @@ impl State {
                     renderer::Renderer::from_setting(&self.config).setting_name(),
                     "",
                 ));
+                let mut animations = row(
+                    tr(ui, "animations"),
+                    "",
+                    "config-toggle",
+                    "styling.animations",
+                    tr(ui, "on"),
+                );
+                animations.active = styling["animations"].as_bool().unwrap_or(true);
+                if !animations.active {
+                    animations.button = tr(ui, "off").into();
+                }
+                rows.push(animations);
                 let mut idle = row(
                     tr(ui, "display_idle_timeout"),
                     "",
@@ -3222,6 +3263,8 @@ impl State {
         action: &str,
         argument: &str,
     ) {
+        // Crossfade from a dialog this one replaces, before its fields are reset.
+        fade_dialog_out(ui);
         self.dialog = Dialog {
             action: action.into(),
             argument: argument.into(),
@@ -3686,6 +3729,7 @@ impl State {
                 }
             }
             "delete-selected" => {
+                fade_dialog_out(ui);
                 ui.set_dialog_detail("".into());
                 ui.set_dialog_mode("file-delete".into());
             }
@@ -3703,6 +3747,7 @@ impl State {
                 );
             }
             "file-context-back" => {
+                fade_dialog_out(ui);
                 ui.set_dialog_detail("".into());
                 ui.set_dialog_mode("file-context".into());
             }
@@ -3710,6 +3755,7 @@ impl State {
                 let path = self.dialog.argument.as_str();
                 self.destination_folder = parent_dir(path).to_owned();
                 ui.set_move_destination(folder_label(ui, &self.destination_folder).into());
+                fade_dialog_out(ui);
                 ui.set_move_name(print_files::leaf(path).into());
                 ui.set_dialog_detail("".into());
                 ui.set_dialog_mode("file-move".into());
@@ -3720,12 +3766,16 @@ impl State {
                 ui.set_folder_create(false);
                 self.browse_to(ui, self.destination_folder.clone());
             }
-            "close-folder-picker" => ui.set_folder_picker(false),
+            "close-folder-picker" => {
+                fade_dialog_out(ui);
+                ui.set_folder_picker(false);
+            }
             "browse-folder" => self.browse_to(ui, argument.to_owned()),
             "browse-folder-up" => self.browse_to(ui, parent_dir(&self.browsing_folder).to_owned()),
             "select-this-folder" => {
                 self.destination_folder.clone_from(&self.browsing_folder);
                 ui.set_move_destination(folder_label(ui, &self.destination_folder).into());
+                fade_dialog_out(ui);
                 ui.set_folder_picker(false);
                 self.validate_picker(ui);
             }
@@ -3791,6 +3841,7 @@ impl State {
             "print-tool" => self.open_print_lanes(ui, argument),
             "close-print-lanes" => {
                 self.print_mapping = None;
+                fade_dialog_out(ui);
                 ui.set_print_lane_picker(false);
             }
             "apply-print-lane" => {
@@ -3800,6 +3851,7 @@ impl State {
                     .filter(|_| self.status.contains_key(&format!("AFC_stepper {argument}")))
                 {
                     self.file_operation(ui, "printer.gcode.script", json!({"script": format!("SET_MAP LANE={} MAP={}", gcode_arg(argument), gcode_arg(&tool))}), &format!("print-map:{tool}:{argument}"));
+                    fade_dialog_out(ui);
                     ui.set_print_lane_picker(false);
                 }
             }
@@ -3881,11 +3933,15 @@ impl State {
             "edit-shortcut" => self.open_shortcut_editor(ui, Some(argument)),
             "add-shortcut" => self.open_shortcut_editor(ui, None),
             "shortcut-cancel" => {
+                fade_dialog_out(ui);
                 ui.set_shortcut_editor(false);
                 ui.set_keyboard_target("".into());
             }
             "shortcut-save" => match self.save_shortcut(ui) {
-                Ok(()) => ui.set_shortcut_editor(false),
+                Ok(()) => {
+                    fade_dialog_out(ui);
+                    ui.set_shortcut_editor(false);
+                }
                 Err(error) => ui.set_shortcut_error(error.into()),
             },
             "shortcut-name" => ui.set_shortcut_name(argument.into()),
@@ -4250,6 +4306,7 @@ impl State {
             "update-info" => self.show_update_info(ui, argument),
             "update-dismiss-error" => ui.set_update_error("".into()),
             "update-close" if self.update_request != Some(UpdateRequest::Install) => {
+                fade_dialog_out(ui);
                 ui.set_update_dialog("".into());
             }
             "update-all" | "update"
@@ -4275,6 +4332,7 @@ impl State {
                 if matches!(ui.get_network_job().as_str(), "" | "network") =>
             {
                 ui.set_network_error("".into());
+                fade_dialog_out(ui);
                 ui.set_network_ssid("".into());
                 ui.set_network_password("".into());
                 ui.set_network_dialog(
@@ -4302,6 +4360,7 @@ impl State {
                     ui.set_network_password_title(
                         tr(ui, "connect_to_ssid").replace("{ssid}", argument).into(),
                     );
+                    fade_dialog_out(ui);
                     ui.set_network_dialog("password".into());
                 } else {
                     self.network_action(ui, action, argument, "");
@@ -4333,6 +4392,7 @@ impl State {
                     } else {
                         ""
                     };
+                    fade_dialog_out(ui);
                     ui.set_network_dialog(back.into());
                     ui.set_network_error("".into());
                     ui.set_network_password("".into());
@@ -4358,7 +4418,10 @@ impl State {
         if action == "theme-color" && matches!(argument, "primary" | "secondary") {
             let hex = format!("#{color:06X}");
             match self.save_setting(ui, &format!("styling.{argument}"), &hex) {
-                Ok(()) => ui.set_dialog_mode("".into()),
+                Ok(()) => {
+                    fade_dialog_out(ui);
+                    ui.set_dialog_mode("".into());
+                }
                 Err(error) => ui.set_dialog_detail(error.into()),
             }
         } else if action == "afc-color"
@@ -4422,6 +4485,7 @@ impl State {
                 return;
             };
             self.submit_number(ui, &action, &argument, number);
+            fade_dialog_out(ui);
             ui.set_dialog_mode("".into());
             return;
         }
@@ -4497,6 +4561,7 @@ impl State {
             "update" | "update-all" => self.install_update(ui, action == "update-all", &argument),
             _ => {}
         }
+        fade_dialog_out(ui);
         ui.set_dialog_mode("".into());
     }
 
@@ -4619,7 +4684,10 @@ impl State {
         if tag == "power-command" {
             ui.set_power_busy(false);
             match reply {
-                Ok(_) => ui.set_dialog_mode("".into()),
+                Ok(_) => {
+                    fade_dialog_out(ui);
+                    ui.set_dialog_mode("".into());
+                }
                 Err(error) => ui.set_power_error(error.into()),
             }
             return;
@@ -4627,7 +4695,10 @@ impl State {
         if tag == "printer-setting" {
             ui.set_printer_setting_busy(false);
             match reply {
-                Ok(_) => ui.set_dialog_mode("".into()),
+                Ok(_) => {
+                    fade_dialog_out(ui);
+                    ui.set_dialog_mode("".into());
+                }
                 Err(error) => ui.set_dialog_detail(error.into()),
             }
             return;
@@ -4805,6 +4876,7 @@ impl State {
 
         if let Some(path) = tag.strip_prefix("folder-created:") {
             ui.set_folder_create(false);
+            fade_dialog_out(ui);
             ui.set_keyboard_target("".into());
             self.file_feedback(ui, tr(ui, "folder_created"));
             self.browse_to(ui, path.into());
@@ -4846,6 +4918,7 @@ impl State {
 
         match tag {
             "file-deleted" | "file-moved" => {
+                fade_dialog_out(ui);
                 ui.set_dialog_mode("".into());
                 let message = if tag == "file-deleted" {
                     tr(ui, "file_deleted_successfully")
@@ -4855,8 +4928,12 @@ impl State {
                 self.file_feedback(ui, message);
                 self.refresh(ui);
             }
-            "file-printed" => ui.set_dialog_mode("".into()),
+            "file-printed" => {
+                fade_dialog_out(ui);
+                ui.set_dialog_mode("".into());
+            }
             "file-queued" => {
+                fade_dialog_out(ui);
                 ui.set_dialog_mode("".into());
                 if result["queued_jobs"].is_array() {
                     self.queue = result;
@@ -5189,6 +5266,7 @@ impl State {
 
         match action {
             "wifi-connect" | "wifi-hidden-password" => {
+                fade_dialog_out(ui);
                 ui.set_network_dialog("".into());
                 ui.set_network_password("".into());
                 ui.set_network_ssid("".into());
@@ -5209,6 +5287,7 @@ impl State {
         }
         if action == "wifi-scan" {
             ui.set_network_scan_cached(false);
+            fade_dialog_out(ui);
             ui.set_network_dialog("scan".into());
         }
         ui.set_network_job(action.into());
@@ -5438,14 +5517,101 @@ fn start_display_watcher(
     });
 }
 
+/// Fade out the dialog that is about to close: show a snapshot of the window, dialog
+/// included, on top and let it dissolve over the updated UI. Call it before the
+/// state change that hides the dialog. A single user action that closes several
+/// dialogs only snapshots once, before the first one goes.
+fn fade_dialog_out(ui: &Moondash) {
+    if ui.get_dialog_visible() {
+        snapshot_fade(ui);
+    }
+}
+
+/// Snapshot the window and fade it out over the UI as it is about to change. Used
+/// directly by Slint (`Motion.fade-out`) for popups that open and close in Slint.
+fn snapshot_fade(ui: &Moondash) {
+    thread_local! {
+        static LAST: Cell<Option<Instant>> = const { Cell::new(None) };
+    }
+    if !ui.global::<Motion>().get_enabled() {
+        return;
+    }
+    if LAST
+        .get()
+        .is_some_and(|last| last.elapsed() < Duration::from_millis(50))
+    {
+        return;
+    }
+    LAST.set(Some(Instant::now()));
+    match ui.window().take_snapshot() {
+        Ok(pixels) => {
+            ui.set_dialog_fade_snapshot(Image::from_rgba8(pixels));
+            ui.set_dialog_fade_serial(ui.get_dialog_fade_serial().wrapping_add(1));
+        }
+        Err(error) => log::debug!(target: "moondash::ui", "no dialog fade snapshot: {error}"),
+    }
+}
+
+/// Order of the rail pages and of each page's tabs, used for slide directions.
+const PAGE_ORDER: [&str; 5] = ["home", "tune", "files", "settings", "debug"];
+const TUNE_TABS: [&str; 5] = ["motion", "afc", "print", "objects", "queue"];
+const SETTINGS_TABS: [&str; 6] = ["network", "config", "tools", "host", "shortcuts", "updates"];
+
+/// Slide directions (page, tab) for moving between screens: a page switch slides
+/// vertically in rail order (1 = from below), a tab switch on the same page
+/// horizontally in tab order (1 = from the right). Unknown entries just fade.
+fn slide_direction(from: (&str, &str), to: (&str, &str)) -> (i32, i32) {
+    fn step(order: &[&str], from: &str, to: &str) -> i32 {
+        let index = |name| order.iter().position(|entry| *entry == name);
+        match (index(from), index(to)) {
+            (Some(from), Some(to)) => (to as i32 - from as i32).signum(),
+            _ => 0,
+        }
+    }
+    if from.0 != to.0 {
+        return (step(&PAGE_ORDER, from.0, to.0), 0);
+    }
+    let tabs: &[&str] = match to.0 {
+        "tune" => &TUNE_TABS,
+        "settings" => &SETTINGS_TABS,
+        _ => &[],
+    };
+    (0, step(tabs, from.1, to.1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
         filament_sensor_name, format_speed_percent, klipper_message, listed_heater,
-        warning_messages,
+        slide_direction, warning_messages,
     };
     use crate::tools::public_device;
     use serde_json::json;
+
+    #[test]
+    fn slide_direction_follows_rail_and_tab_order() {
+        assert_eq!(
+            slide_direction(("home", ""), ("settings", "network")),
+            (1, 0)
+        );
+        assert_eq!(slide_direction(("files", ""), ("tune", "motion")), (-1, 0));
+        assert_eq!(
+            slide_direction(("settings", "network"), ("settings", "updates")),
+            (0, 1)
+        );
+        assert_eq!(
+            slide_direction(("tune", "print"), ("tune", "motion")),
+            (0, -1)
+        );
+        assert_eq!(
+            slide_direction(("tune", "print"), ("tune", "print")),
+            (0, 0)
+        );
+        assert_eq!(
+            slide_direction(("settings", "network"), ("settings", "mystery")),
+            (0, 0)
+        );
+    }
 
     #[test]
     fn underscore_prefix_hides_printer_devices() {

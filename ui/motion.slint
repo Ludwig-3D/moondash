@@ -1,0 +1,120 @@
+// Shared animation timing. Rust turns `enabled` off when the user disables animations
+// or the software renderer runs (it repaints whole regions, so animation is slow); all
+// durations then become 0ms and elements appear instantly.
+export global Motion {
+    in property <bool> enabled: true;
+    // Implemented in Rust: snapshot the window so the popup about to close can fade
+    // out over the updated UI. Call it right before the state change that hides it.
+    callback fade-out();
+    out property <duration> dialog: root.enabled ? 160ms : 0ms;
+    out property <duration> page: root.enabled ? 280ms : 0ms;
+}
+
+// Pushes its children in from one edge over the full width/height while the previous
+// screen, given as a window snapshot taken just before the switch, slides out the
+// other side. No fade, so nothing flashes between the two. Wrap the element a
+// single-entry `for` instantiates; direction and snapshot are read once on creation.
+export component Wipe inherits Rectangle {
+    // -1, 0 or 1; positive enters from the right / from below. 0 shows instantly.
+    in property <int> direction-x;
+    in property <int> direction-y;
+    in property <image> previous;
+    in property <length> window-width;
+    in property <length> window-height;
+
+    private property <int> dx;
+    private property <int> dy;
+    private property <image> snapshot;
+    private property <bool> shown: !Motion.enabled;
+    private property <bool> settled: !Motion.enabled;
+    private property <length> from-x: root.dx * root.width;
+    private property <length> from-y: root.dy * root.height;
+    init => {
+        root.dx = root.direction-x;
+        root.dy = root.direction-y;
+        root.snapshot = root.previous;
+        if root.dx == 0 && root.dy == 0 {
+            root.shown = true;
+            root.settled = true;
+        }
+    }
+    // Start on the next event-loop turn; a change made in `init` doesn't animate.
+    Timer {
+        interval: 1ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
+    Timer {
+        interval: max(1ms, Motion.page);
+        running: root.shown && !root.settled;
+        triggered => { root.settled = true; }
+    }
+
+    clip: !root.settled;
+
+    if !root.settled: Rectangle {
+        x: root.shown ? -root.from-x : 0px;
+        y: root.shown ? -root.from-y : 0px;
+        width: root.width;
+        height: root.height;
+        animate x, y { duration: Motion.page; easing: ease-in-out; }
+        Image {
+            source: root.snapshot;
+            x: -root.absolute-position.x;
+            y: -root.absolute-position.y;
+            width: root.window-width;
+            height: root.window-height;
+            image-fit: fill;
+        }
+    }
+
+    content := Rectangle {
+        x: root.shown ? 0px : root.from-x;
+        y: root.shown ? 0px : root.from-y;
+        width: root.width;
+        height: root.height;
+        animate x, y { duration: Motion.page; easing: ease-in-out; }
+        @children
+    }
+}
+
+// Full-window snapshot of a closing dialog that dissolves over the updated UI.
+// Images don't take input, so the UI underneath is usable right away. Key it with
+// a single-entry `for` so each new snapshot restarts the fade.
+export component SnapshotFade inherits Image {
+    private property <bool> fading;
+    Timer {
+        interval: 1ms;
+        running: !root.fading;
+        triggered => { root.fading = true; }
+    }
+    image-fit: fill;
+    opacity: root.fading ? 0 : 1;
+    animate opacity { duration: Motion.dialog; easing: ease-in; }
+}
+
+// Fades a dialog in while it rises by `from-y`, when it is created. Wrap the element
+// an `if` instantiates so every appearance animates.
+export component FadeIn inherits Rectangle {
+    in property <length> from-y: 0px;
+
+    private property <bool> shown: !Motion.enabled;
+    // A change made in `init` lands before the first frame and doesn't animate, so
+    // reveal the content on the next event-loop turn instead.
+    Timer {
+        interval: 1ms;
+        running: !root.shown;
+        triggered => { root.shown = true; }
+    }
+
+    opacity: root.shown ? 1 : 0;
+    animate opacity { duration: Motion.dialog; easing: ease-out; }
+
+    content := Rectangle {
+        y: root.shown ? 0px : root.from-y;
+        width: root.width;
+        height: root.height;
+        animate y { duration: Motion.dialog; easing: ease-out; }
+        @children
+    }
+}

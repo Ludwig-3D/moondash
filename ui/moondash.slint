@@ -8,6 +8,7 @@ import "fonts/NotoSansMono-Regular.ttf";
 import { LineEdit, TextEdit, ScrollView } from "std-widgets.slint";
 import { Icons } from "icons.slint";
 import { Palette, Row, Label, Mdi, Tile, Tab, RailButton } from "widgets.slint";
+import { FadeIn, Motion, SnapshotFade, Wipe } from "motion.slint";
 import { DashboardStats, StatsAxis, StatsUsage } from "dashboard-stats.slint";
 import { Dashboard, Notification } from "home.slint";
 import { FilamentSensor, MotionPanel, PrintOptions } from "tune.slint";
@@ -29,7 +30,7 @@ import { ShortcutsPanel, ShortcutEditor, ShortcutOption } from "shortcuts.slint"
 import { MeshMarker, MeshViewDialog } from "mesh-view.slint";
 import { ResourceMetric, McuResource, HistoryStatus, ResourcesPanel } from "resources.slint";
 import { DevPanel, InfoCard, InfoRow, JsonRow } from "dev.slint";
-export { I18n, Palette, Row, Lane, PrintTool, ColorSwatch, Notification, FilamentSensor, WifiEntry, MeshMarker, ResourceMetric, McuResource, HistoryStatus, ShortcutOption, UpdateDetails, UpdateService, DashboardStats, StatsAxis, StatsUsage, InfoCard, InfoRow, JsonRow }
+export { I18n, Motion, Palette, Row, Lane, PrintTool, ColorSwatch, Notification, FilamentSensor, WifiEntry, MeshMarker, ResourceMetric, McuResource, HistoryStatus, ShortcutOption, UpdateDetails, UpdateService, DashboardStats, StatsAxis, StatsUsage, InfoCard, InfoRow, JsonRow }
 
 component RowList inherits ScrollView {
     in property <[Row]> rows;
@@ -207,6 +208,18 @@ export component Moondash inherits Window {
     in property <[Row]> shortcuts;
     in property <[Row]> rows;
     in-out property <string> page: "home";
+    // Slide direction of the next page/tab switch (-1, 0 or 1), set by Rust before
+    // `page`/`tab` change: positive enters from below / from the right.
+    in property <int> page-direction;
+    in property <int> tab-direction;
+    // Window snapshot of the screen being left, which the Wipe slides out.
+    in property <image> transition-snapshot;
+    // Snapshot of a closing dialog and a counter Rust bumps to start its fade-out.
+    in property <image> dialog-fade-snapshot;
+    in property <int> dialog-fade-serial;
+    out property <bool> dialog-visible: root.dialog-mode != "" || root.update-dialog != "" || root.folder-picker
+        || root.print-lane-picker || root.network-dialog != "" || root.shortcut-editor || root.tool-mesh-3d-open
+        || root.keyboard-target != "";
     in-out property <string> tab: "motion";
     in property <string> tool-view;
     in property <image> tool-mesh;
@@ -306,6 +319,7 @@ export component Moondash inherits Window {
     in-out property <string> keyboard-target;
 
     function close-keyboard() {
+        if root.keyboard-target != "" { Motion.fade-out(); }
         root.keyboard-target = "";
     }
 
@@ -347,571 +361,646 @@ export component Moondash inherits Window {
             }
         }
 
-        if root.page == "home": Dashboard {
+        // Single-entry model keyed by page: each page switch creates a fresh Wipe,
+        // pushing vertically in rail order.
+        for page-key in [root.page]: Wipe {
             horizontal-stretch: 1;
+            direction-y: root.page-direction;
+            previous: root.transition-snapshot;
+            window-width: root.width;
+            window-height: root.height;
+            if root.page == "home": Dashboard {
+                width: parent.width;
+                height: parent.height;
+                horizontal-stretch: 1;
 
-            online: root.online;
-            ready: root.ready;
-            printing: root.printing;
-            paused: root.paused;
-            finished: root.finished;
-            can-skip: root.can-skip;
-            error: root.message;
-            message: root.display-message;
-            filename: root.print-name;
-            progress: root.progress;
-            layers: root.layers;
-            remaining: root.remaining;
-            logo: root.logo;
-            preview: root.preview;
-            macros: root.macros;
-            controls: root.shortcuts;
-            jobs: root.jobs;
-            stats-enabled: root.stats-enabled;
-            stats: root.dashboard-stats;
-            stats-width: min(260px, root.width * 0.34);
-            notifications: root.notifications;
-            notification-width: root.width * 0.4;
+                online: root.online;
+                ready: root.ready;
+                printing: root.printing;
+                paused: root.paused;
+                finished: root.finished;
+                can-skip: root.can-skip;
+                error: root.message;
+                message: root.display-message;
+                filename: root.print-name;
+                progress: root.progress;
+                layers: root.layers;
+                remaining: root.remaining;
+                logo: root.logo;
+                preview: root.preview;
+                macros: root.macros;
+                controls: root.shortcuts;
+                jobs: root.jobs;
+                stats-enabled: root.stats-enabled;
+                stats: root.dashboard-stats;
+                stats-width: min(260px, root.width * 0.34);
+                notifications: root.notifications;
+                notification-width: root.width * 0.4;
+                action(name, argument) => { root.action(name, argument); }
+            }
+
+            if root.page != "home": VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                horizontal-stretch: 1;
+                padding-right: 8px;
+                padding-top: root.page == "tune" || root.page == "settings" ? 0px : 8px;
+                padding-bottom: 8px;
+                spacing: 8px;
+
+                if root.page == "tune": Rectangle {
+                    height: 40px;
+                    HorizontalLayout {
+                        spacing: 2px;
+                        alignment: start;
+                        Tab { width: 105px; label: I18n.text("controls"); active: root.tab == "motion"; clicked => { root.navigate("tune", "motion"); } }
+                        if root.has-afc: Tab { width: 100px; label: I18n.text("filament"); active: root.tab == "afc"; clicked => { root.navigate("tune", "afc"); } }
+                        Tab { width: 135px; label: I18n.text("print_options"); active: root.tab == "print"; clicked => { root.navigate("tune", "print"); } }
+                        if root.tab == "objects": Tab { width: 105px; label: I18n.text("objects"); active: true; }
+                        if root.tab == "queue": Tab { width: 115px; label: I18n.text("job_queue"); active: true; }
+                    }
+                }
+
+                if root.page == "settings": Rectangle {
+                    height: 40px;
+                    HorizontalLayout {
+                        Tab { label: I18n.text("network"); active: root.tab == "network"; clicked => { root.navigate("settings", "network"); } }
+                        Tab { label: I18n.text("settings"); active: root.tab == "config"; clicked => { root.navigate("settings", "config"); } }
+                        Tab { label: I18n.text("tools"); active: root.tab == "tools"; clicked => { root.navigate("settings", "tools"); } }
+                        Tab { label: I18n.text("resources"); active: root.tab == "host"; clicked => { root.navigate("settings", "host"); } }
+                        Tab { label: I18n.text("shortcuts"); active: root.tab == "shortcuts"; clicked => { root.navigate("settings", "shortcuts"); } }
+                        Tab { label: I18n.text("updates"); active: root.tab == "updates"; clicked => { root.navigate("settings", "updates"); } }
+                    }
+                }
+
+                if root.message != "": Rectangle {
+                    min-height: 34px;
+                    background: Palette.error.transparentize(81%);
+                    border-radius: 6px;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        spacing: 6px;
+                        Label { text: root.message; horizontal-stretch: 1; }
+                        Tile { icon: Icons.close; fill: transparent; min-height: 34px; width: 38px; clicked => { root.action("dismiss", ""); } }
+                    }
+                }
+
+                // Keyed by tab: each tab switch slides the panel horizontally in tab order.
+                for tab-key in [root.tab]: Wipe {
+                    vertical-stretch: 1;
+                    direction-x: root.tab-direction;
+                    previous: root.transition-snapshot;
+                    window-width: root.width;
+                    window-height: root.height;
+                    if root.page == "tune" && root.tab == "motion": MotionPanel {
+                        width: parent.width;
+                        height: parent.height;
+
+                        enabled: root.ready && !root.printing && !root.paused && !root.motion-busy;
+                        sensors-enabled: root.ready && !root.motion-busy;
+                        x-homed: root.x-homed;
+                        y-homed: root.y-homed;
+                        z-homed: root.z-homed;
+                        has-tilt: root.has-tilt;
+                        has-qgl: root.has-qgl;
+                        step: root.jog-step;
+                        controls: root.motion-controls;
+                        sensors: root.sensors;
+                        action(name, argument) => { root.action(name, argument); }
+                    }
+
+                    if root.page == "tune" && root.tab == "print": PrintOptions {
+                        width: parent.width;
+                        height: parent.height;
+
+                        enabled: root.ready;
+                        flow: root.flow;
+                        advance: root.advance;
+                        smooth: root.smooth;
+                        advance-default: root.advance-default;
+                        smooth-default: root.smooth-default;
+                        z-offset: root.z-offset;
+                        action(name, argument) => { root.action(name, argument); }
+                    }
+
+                    if root.page == "tune" && root.tab == "afc": AfcPanel {
+                        width: parent.width;
+                        height: parent.height;
+
+                        enabled: root.ready && !root.printing && !root.paused;
+                        lanes: root.afc-lanes;
+                        units: root.afc-units;
+                        action(name, argument) => { root.action(name, argument); }
+                    }
+
+                    if root.page == "files": FileBrowser {
+                        width: parent.width;
+                        height: parent.height;
+
+                        entries: root.rows;
+                        crumbs: root.breadcrumbs;
+                        loading: root.file-loading;
+                        filter: root.filter;
+                        columns: root.file-columns;
+                        rows: root.file-rows;
+                        page <=> root.file-page;
+                        sort: root.file-sort;
+                        action(name, argument) => { root.action(name, argument); }
+                    }
+
+                    if root.page == "settings" && root.tab == "config": ConfigForm {
+                        width: parent.width;
+                        height: parent.height;
+                        entries: root.rows;
+                        action(name, argument) => { root.action(name, argument); }
+                    }
+
+                    if root.page == "settings" && root.tab == "network": NetworkPanel {
+                        width: parent.width;
+                        height: parent.height;
+                        wifi-available: root.network-wifi-available;
+                        wifi-enabled: root.network-wifi-enabled;
+                        ssid: root.network-connected-ssid;
+                        wifi-ip: root.network-wifi-ip;
+                        wifi-error: root.network-wifi-error;
+                        operation-error: root.network-dialog == "" ? root.network-error : "";
+                        job: root.network-job;
+                        wired: root.network-wired;
+                        can: root.network-can;
+                        web-qr: root.web-qr;
+                        web-url: root.web-url;
+                        action(name, argument) => { root.action(name, argument); }
+                    }
+
+                    if root.page == "debug": DevPanel {
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.diagnostics;
+                        rows: root.dev-rows;
+                        cards-left: root.dev-cards-left;
+                        cards-right: root.dev-cards-right;
+                        tab: root.dev-tab;
+                        paused: root.dev-paused;
+                        afc-available: root.has-afc;
+                        action(name, argument) => { root.action(name, argument); }
+                    }
+
+                    if root.page == "settings" && root.tab == "tools": ToolsPanel {
+                        width: parent.width;
+                        height: parent.height;
+                        view: root.tool-view;
+                        title: root.tool-title;
+                        entries: root.rows;
+                        mesh: root.tool-mesh;
+                        mesh-low: root.tool-mesh-low;
+                        mesh-high: root.tool-mesh-high;
+                        mesh-3d-available: root.tool-mesh-3d-available;
+                        pid-target: root.tool-pid-target;
+                        pid-current: root.tool-pid-current;
+                        heater-options: root.tool-heater-options;
+                        heater-index: root.tool-heater-index;
+                        pid-ready: root.tool-pid-ready;
+                        pid-running: root.tool-pid-running;
+                        pid-complete: root.tool-pid-complete;
+                        awake: !root.sleeping;
+                        webcam-frame-tick(width, height) => { root.webcam-frame-tick(width, height); }
+                        webcam-loading: root.tool-webcam-loading;
+                        webcam-status: root.tool-webcam-status;
+                        webcam-fps: root.tool-webcam-fps;
+                        webcam-image: root.tool-image;
+                        webcam-options: root.tool-webcam-options;
+                        webcam-index: root.tool-webcam-index;
+                        action(name, argument) => { root.action(name, argument); }
+                    }
+
+                    if root.page == "settings" && root.tab == "host": ResourcesPanel {
+                        width: parent.width;
+                        height: parent.height;
+                        metrics: root.resource-metrics;
+                        host-chart: root.resource-host-chart;
+                        history-chart: root.resource-history-chart;
+                        mcus: root.resource-mcus;
+                        history-statuses: root.resource-history-statuses;
+                        system-description: root.resource-system-description;
+                        print-count: root.resource-print-count;
+                        total-time: root.resource-total-time;
+                        longest-time: root.resource-longest-time;
+                        average-time: root.resource-average-time;
+                        filament: root.resource-filament;
+                        history-unavailable: root.resource-history-unavailable;
+                        history-loading: root.resource-history-loading;
+                        history-has-data: root.resource-history-has-data;
+                        history-empty: root.resource-history-empty;
+                        history-stale: root.resource-history-stale;
+                        history-coverage: root.resource-history-coverage;
+                        history-details: root.resource-history-details;
+                        history-view-changed(details) => { root.resource-history-details = details; }
+                        history-refresh-requested => { root.action("history-refresh", ""); }
+                        has-mcus: root.resource-has-mcus;
+                    }
+
+                    if root.page == "settings" && root.tab == "updates": UpdatesPanel {
+                        width: parent.width;
+                        height: parent.height;
+                        services: root.update-services;
+                        count: root.update-count;
+                        can-update-all: root.update-can-all;
+                        title: root.update-title;
+                        loading: root.update-loading;
+                        refreshing: root.update-refreshing;
+                        busy: root.update-busy;
+                        print-blocked: root.update-print-blocked;
+                        installing: root.update-installing;
+                        error: root.update-error;
+                        online: root.online;
+                        action(name, argument) => { root.action(name, argument); }
+                    }
+
+                    if root.page == "settings" && root.tab == "shortcuts": ShortcutsPanel {
+                        width: parent.width;
+                        height: parent.height;
+                        entries: root.rows;
+                        action(name, argument) => { root.action(name, argument); }
+                    }
+
+                    if (root.page == "tune" && root.tab != "motion" && root.tab != "print" && root.tab != "afc") ||
+                       (root.page == "settings" && root.tab != "network" && root.tab != "config" && root.tab != "host" && root.tab != "tools" && root.tab != "shortcuts" && root.tab != "updates"): RowList {
+                        width: parent.width;
+                        height: parent.height;
+                        rows: root.rows;
+                        action(name, argument) => { root.action(name, argument); }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.update-dialog == "info": FadeIn {
+        from-y: 12px;
+        UpdateDetailsDialog {
+            details: root.update-details;
+            close => { root.action("update-close", ""); }
+        }
+    }
+
+    if root.update-dialog == "progress": FadeIn {
+        from-y: 12px;
+        UpdateProgressDialog {
+            messages: root.update-dialog-messages;
+            application: root.update-application;
+            running: root.update-installing != "";
+            error: root.update-progress-error;
+            restart: root.update-restart;
             action(name, argument) => { root.action(name, argument); }
         }
+    }
 
-        if root.page != "home": VerticalLayout {
-            horizontal-stretch: 1;
-            padding-right: 8px;
-            padding-top: root.page == "tune" || root.page == "settings" ? 0px : 8px;
-            padding-bottom: 8px;
-            spacing: 8px;
-
-            if root.page == "tune": Rectangle {
-                height: 40px;
-                HorizontalLayout {
-                    spacing: 2px;
-                    alignment: start;
-                    Tab { width: 105px; label: I18n.text("controls"); active: root.tab == "motion"; clicked => { root.navigate("tune", "motion"); } }
-                    if root.has-afc: Tab { width: 100px; label: I18n.text("filament"); active: root.tab == "afc"; clicked => { root.navigate("tune", "afc"); } }
-                    Tab { width: 135px; label: I18n.text("print_options"); active: root.tab == "print"; clicked => { root.navigate("tune", "print"); } }
-                    if root.tab == "objects": Tab { width: 105px; label: I18n.text("objects"); active: true; }
-                    if root.tab == "queue": Tab { width: 115px; label: I18n.text("job_queue"); active: true; }
-                }
-            }
-
-            if root.page == "settings": Rectangle {
-                height: 40px;
-                HorizontalLayout {
-                    Tab { label: I18n.text("network"); active: root.tab == "network"; clicked => { root.navigate("settings", "network"); } }
-                    Tab { label: I18n.text("settings"); active: root.tab == "config"; clicked => { root.navigate("settings", "config"); } }
-                    Tab { label: I18n.text("tools"); active: root.tab == "tools"; clicked => { root.navigate("settings", "tools"); } }
-                    Tab { label: I18n.text("resources"); active: root.tab == "host"; clicked => { root.navigate("settings", "host"); } }
-                    Tab { label: I18n.text("shortcuts"); active: root.tab == "shortcuts"; clicked => { root.navigate("settings", "shortcuts"); } }
-                    Tab { label: I18n.text("updates"); active: root.tab == "updates"; clicked => { root.navigate("settings", "updates"); } }
-                }
-            }
-
-            if root.message != "": Rectangle {
-                min-height: 34px;
-                background: Palette.error.transparentize(81%);
-                border-radius: 6px;
-                HorizontalLayout {
-                    padding-left: 8px;
-                    spacing: 6px;
-                    Label { text: root.message; horizontal-stretch: 1; }
-                    Tile { icon: Icons.close; fill: transparent; min-height: 34px; width: 38px; clicked => { root.action("dismiss", ""); } }
-                }
-            }
-
-            if root.page == "tune" && root.tab == "motion": MotionPanel {
-                vertical-stretch: 1;
-
-                enabled: root.ready && !root.printing && !root.paused && !root.motion-busy;
-                sensors-enabled: root.ready && !root.motion-busy;
-                x-homed: root.x-homed;
-                y-homed: root.y-homed;
-                z-homed: root.z-homed;
-                has-tilt: root.has-tilt;
-                has-qgl: root.has-qgl;
-                step: root.jog-step;
-                controls: root.motion-controls;
-                sensors: root.sensors;
-                action(name, argument) => { root.action(name, argument); }
-            }
-
-            if root.page == "tune" && root.tab == "print": PrintOptions {
-                vertical-stretch: 1;
-
-                enabled: root.ready;
-                flow: root.flow;
-                advance: root.advance;
-                smooth: root.smooth;
-                advance-default: root.advance-default;
-                smooth-default: root.smooth-default;
-                z-offset: root.z-offset;
-                action(name, argument) => { root.action(name, argument); }
-            }
-
-            if root.page == "tune" && root.tab == "afc": AfcPanel {
-                vertical-stretch: 1;
-
-                enabled: root.ready && !root.printing && !root.paused;
-                lanes: root.afc-lanes;
-                units: root.afc-units;
-                action(name, argument) => { root.action(name, argument); }
-            }
-
-            if root.page == "files": FileBrowser {
-                vertical-stretch: 1;
-
-                entries: root.rows;
-                crumbs: root.breadcrumbs;
-                loading: root.file-loading;
-                filter: root.filter;
-                columns: root.file-columns;
-                rows: root.file-rows;
-                page <=> root.file-page;
-                sort: root.file-sort;
-                action(name, argument) => { root.action(name, argument); }
-            }
-
-            if root.page == "settings" && root.tab == "config": ConfigForm {
-                vertical-stretch: 1;
-                entries: root.rows;
-                action(name, argument) => { root.action(name, argument); }
-            }
-
-            if root.page == "settings" && root.tab == "network": NetworkPanel {
-                vertical-stretch: 1;
-                wifi-available: root.network-wifi-available;
-                wifi-enabled: root.network-wifi-enabled;
-                ssid: root.network-connected-ssid;
-                wifi-ip: root.network-wifi-ip;
-                wifi-error: root.network-wifi-error;
-                operation-error: root.network-dialog == "" ? root.network-error : "";
-                job: root.network-job;
-                wired: root.network-wired;
-                can: root.network-can;
-                web-qr: root.web-qr;
-                web-url: root.web-url;
-                action(name, argument) => { root.action(name, argument); }
-            }
-
-            if root.page == "debug": DevPanel {
-                vertical-stretch: 1;
-                text: root.diagnostics;
-                rows: root.dev-rows;
-                cards-left: root.dev-cards-left;
-                cards-right: root.dev-cards-right;
-                tab: root.dev-tab;
-                paused: root.dev-paused;
-                afc-available: root.has-afc;
-                action(name, argument) => { root.action(name, argument); }
-            }
-
-            if root.page == "settings" && root.tab == "tools": ToolsPanel {
-                vertical-stretch: 1;
-                view: root.tool-view;
-                title: root.tool-title;
-                entries: root.rows;
-                mesh: root.tool-mesh;
-                mesh-low: root.tool-mesh-low;
-                mesh-high: root.tool-mesh-high;
-                mesh-3d-available: root.tool-mesh-3d-available;
-                pid-target: root.tool-pid-target;
-                pid-current: root.tool-pid-current;
-                heater-options: root.tool-heater-options;
-                heater-index: root.tool-heater-index;
-                pid-ready: root.tool-pid-ready;
-                pid-running: root.tool-pid-running;
-                pid-complete: root.tool-pid-complete;
-                awake: !root.sleeping;
-                webcam-frame-tick(width, height) => { root.webcam-frame-tick(width, height); }
-                webcam-loading: root.tool-webcam-loading;
-                webcam-status: root.tool-webcam-status;
-                webcam-fps: root.tool-webcam-fps;
-                webcam-image: root.tool-image;
-                webcam-options: root.tool-webcam-options;
-                webcam-index: root.tool-webcam-index;
-                action(name, argument) => { root.action(name, argument); }
-            }
-
-            if root.page == "settings" && root.tab == "host": ResourcesPanel {
-                vertical-stretch: 1;
-                metrics: root.resource-metrics;
-                host-chart: root.resource-host-chart;
-                history-chart: root.resource-history-chart;
-                mcus: root.resource-mcus;
-                history-statuses: root.resource-history-statuses;
-                system-description: root.resource-system-description;
-                print-count: root.resource-print-count;
-                total-time: root.resource-total-time;
-                longest-time: root.resource-longest-time;
-                average-time: root.resource-average-time;
-                filament: root.resource-filament;
-                history-unavailable: root.resource-history-unavailable;
-                history-loading: root.resource-history-loading;
-                history-has-data: root.resource-history-has-data;
-                history-empty: root.resource-history-empty;
-                history-stale: root.resource-history-stale;
-                history-coverage: root.resource-history-coverage;
-                history-details: root.resource-history-details;
-                history-view-changed(details) => { root.resource-history-details = details; }
-                history-refresh-requested => { root.action("history-refresh", ""); }
-                has-mcus: root.resource-has-mcus;
-            }
-
-            if root.page == "settings" && root.tab == "updates": UpdatesPanel {
-                vertical-stretch: 1;
-                services: root.update-services;
-                count: root.update-count;
-                can-update-all: root.update-can-all;
-                title: root.update-title;
-                loading: root.update-loading;
-                refreshing: root.update-refreshing;
-                busy: root.update-busy;
-                print-blocked: root.update-print-blocked;
-                installing: root.update-installing;
-                error: root.update-error;
-                online: root.online;
-                action(name, argument) => { root.action(name, argument); }
-            }
-
-            if root.page == "settings" && root.tab == "shortcuts": ShortcutsPanel {
-                vertical-stretch: 1;
-                entries: root.rows;
-                action(name, argument) => { root.action(name, argument); }
-            }
-
-            if (root.page == "tune" && root.tab != "motion" && root.tab != "print" && root.tab != "afc") ||
-               (root.page == "settings" && root.tab != "network" && root.tab != "config" && root.tab != "host" && root.tab != "tools" && root.tab != "shortcuts" && root.tab != "updates"): RowList {
-                vertical-stretch: 1;
-                rows: root.rows;
-                action(name, argument) => { root.action(name, argument); }
+    if root.shortcut-editor && root.page == "settings" && root.tab == "shortcuts": FadeIn {
+        from-y: 12px;
+        ShortcutEditor {
+            name: root.shortcut-name;
+            icon: root.shortcut-icon;
+            icon-glyph: root.shortcut-icon-glyph;
+            inactive: root.shortcut-inactive;
+            active: root.shortcut-active;
+            sensor: root.shortcut-sensor;
+            sensor-hidden: root.shortcut-sensor-hidden;
+            error: root.shortcut-error;
+            icons: root.shortcut-icons;
+            macros: root.shortcut-macros;
+            sensors: root.shortcut-sensors;
+            action(name, argument) => { root.action(name, argument); }
+            edit(field, title, value) => {
+                root.shortcut-input-field = field;
+                root.shortcut-input-title = title;
+                root.shortcut-input = value;
+                root.keyboard-target = "shortcut-input";
             }
         }
     }
 
-    if root.update-dialog == "info": UpdateDetailsDialog {
-        details: root.update-details;
-        close => { root.action("update-close", ""); }
-    }
-
-    if root.update-dialog == "progress": UpdateProgressDialog {
-        messages: root.update-dialog-messages;
-        application: root.update-application;
-        running: root.update-installing != "";
-        error: root.update-progress-error;
-        restart: root.update-restart;
-        action(name, argument) => { root.action(name, argument); }
-    }
-
-    if root.shortcut-editor && root.page == "settings" && root.tab == "shortcuts": ShortcutEditor {
-        name: root.shortcut-name;
-        icon: root.shortcut-icon;
-        icon-glyph: root.shortcut-icon-glyph;
-        inactive: root.shortcut-inactive;
-        active: root.shortcut-active;
-        sensor: root.shortcut-sensor;
-        sensor-hidden: root.shortcut-sensor-hidden;
-        error: root.shortcut-error;
-        icons: root.shortcut-icons;
-        macros: root.shortcut-macros;
-        sensors: root.shortcut-sensors;
-        action(name, argument) => { root.action(name, argument); }
-        edit(field, title, value) => {
-            root.shortcut-input-field = field;
-            root.shortcut-input-title = title;
-            root.shortcut-input = value;
-            root.keyboard-target = "shortcut-input";
+    if root.tool-mesh-3d-available && root.tool-mesh-3d-open && root.page == "settings" && root.tab == "tools" && root.tool-view == "mesh": FadeIn {
+        from-y: 12px;
+        MeshViewDialog {
+            mesh: root.tool-mesh-3d;
+            markers: root.tool-mesh-markers;
+            rotate(yaw, pitch, zoom, viewport-width, viewport-height) => {
+                root.rotate-mesh(yaw, pitch, zoom, viewport-width, viewport-height);
+            }
+            close => { root.action("mesh-close-3d", ""); }
         }
     }
 
-    if root.tool-mesh-3d-available && root.tool-mesh-3d-open && root.page == "settings" && root.tab == "tools" && root.tool-view == "mesh": MeshViewDialog {
-        mesh: root.tool-mesh-3d;
-        markers: root.tool-mesh-markers;
-        rotate(yaw, pitch, zoom, viewport-width, viewport-height) => {
-            root.rotate-mesh(yaw, pitch, zoom, viewport-width, viewport-height);
+    if root.dialog-mode == "power": FadeIn {
+        from-y: 12px;
+        PowerDialog {
+            online: root.online;
+            printing: root.printing || root.paused || root.update-print-blocked;
+            busy: root.power-busy;
+            selection: root.power-selection;
+            error: root.power-error;
+            select(action) => { root.action(action, ""); }
+            confirm => { root.action("power-confirm", ""); }
+            back => { root.action("power-back", ""); }
+            close => { root.dialog-close(); }
         }
-        close => { root.action("mesh-close-3d", ""); }
     }
 
-    if root.dialog-mode == "power": PowerDialog {
-        online: root.online;
-        printing: root.printing || root.paused || root.update-print-blocked;
-        busy: root.power-busy;
-        selection: root.power-selection;
-        error: root.power-error;
-        select(action) => { root.action(action, ""); }
-        confirm => { root.action("power-confirm", ""); }
-        back => { root.action("power-back", ""); }
-        close => { root.dialog-close(); }
+    if root.file-dialog: FadeIn {
+        from-y: 12px;
+        PrintDialog {
+
+            folder: root.dialog-folder;
+            printing: root.printing || root.paused;
+            ready: root.ready;
+            busy: root.file-busy;
+            loading: root.file-dialog-loading;
+            can-move: root.move-valid;
+            title: root.dialog-title;
+            detail: root.dialog-detail;
+            time: root.dialog-time;
+            weight: root.dialog-weight;
+            mode: root.dialog-mode;
+            destination: root.move-destination;
+            filename: root.move-name;
+            preview: root.dialog-image;
+            tools: root.print-tools;
+            timelapse-available: root.timelapse-available;
+            timelapse-enabled: root.timelapse-enabled;
+            action(name, argument) => { root.action(name, argument); }
+            close => { root.dialog-close(); }
+        }
     }
 
-    if root.file-dialog: PrintDialog {
+    if root.folder-picker: FadeIn {
+        from-y: 12px;
+        FolderPicker {
 
-        folder: root.dialog-folder;
-        printing: root.printing || root.paused;
-        ready: root.ready;
-        busy: root.file-busy;
-        loading: root.file-dialog-loading;
-        can-move: root.move-valid;
-        title: root.dialog-title;
-        detail: root.dialog-detail;
-        time: root.dialog-time;
-        weight: root.dialog-weight;
-        mode: root.dialog-mode;
-        destination: root.move-destination;
-        filename: root.move-name;
-        preview: root.dialog-image;
-        tools: root.print-tools;
-        timelapse-available: root.timelapse-available;
-        timelapse-enabled: root.timelapse-enabled;
-        action(name, argument) => { root.action(name, argument); }
-        close => { root.dialog-close(); }
+            loading: root.folder-picker-loading;
+            busy: root.file-busy;
+            creating: root.folder-create;
+            create-valid: root.folder-create-valid;
+            at-root: root.folder-picker-at-root;
+            path: root.folder-picker-path;
+            folder-name: root.folder-name;
+            error: root.folder-picker-error;
+            folders: root.folder-picker-rows;
+            action(name, argument) => { root.action(name, argument); }
+        }
     }
 
-    if root.folder-picker: FolderPicker {
-
-        loading: root.folder-picker-loading;
-        busy: root.file-busy;
-        creating: root.folder-create;
-        create-valid: root.folder-create-valid;
-        at-root: root.folder-picker-at-root;
-        path: root.folder-picker-path;
-        folder-name: root.folder-name;
-        error: root.folder-picker-error;
-        folders: root.folder-picker-rows;
-        action(name, argument) => { root.action(name, argument); }
-    }
-
-    if root.print-lane-picker: Rectangle {
-        background: #00000052;
-        TouchArea { clicked => { root.action("close-print-lanes", ""); } }
+    if root.print-lane-picker: FadeIn {
+        from-y: 12px;
         Rectangle {
-            width: min(root.width - 48px, 470px);
-            height: min(root.height - 48px, 340px);
-            background: Palette.surface;
-            border-radius: 8px;
+            background: #00000052;
+            TouchArea { clicked => { root.action("close-print-lanes", ""); } }
+            Rectangle {
+                width: min(root.width - 48px, 470px);
+                height: min(root.height - 48px, 340px);
+                background: Palette.surface;
+                border-radius: 8px;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 14px;
+                    spacing: 8px;
+                    Label { text: I18n.text("select_lane"); font-size: 19px; font-weight: 600; }
+                    RowList { rows: root.dialog-options; vertical-stretch: 1; action(name, argument) => { root.action(name, argument); } }
+                    HorizontalLayout {
+                        alignment: end;
+                        Tile { label: I18n.text("cancel"); min-width: 90px; fill: transparent; clicked => { root.action("close-print-lanes", ""); } }
+                    }
+                }
+            }
+        }
+    }
+    if root.dialog-mode == "color": FadeIn {
+        from-y: 12px;
+        ColorPicker {
+
+            title: root.dialog-title;
+            extras-title: root.picker-extras-title;
+            error: root.dialog-detail;
+            selected: root.picker-selected;
+            swatches: root.picker-swatches;
+            extras: root.picker-extras;
+            enabled: root.picker-enabled || root.ready;
+            busy: root.printer-setting-busy;
+            choose(hex) => { root.dialog-submit(hex, false); }
+            close => { root.dialog-close(); }
+        }
+    }
+
+    if root.dialog-mode == "speed": FadeIn {
+        from-y: 12px;
+        SpeedDialog {
+
+            busy: root.printer-setting-busy;
+            ready: root.ready;
+            target: root.speed-target;
+            readout: root.format-speed-percent(root.speed-target);
+            adjust(step) => { root.adjust-speed(step); }
+            acceleration <=> root.speed-acceleration;
+            error: root.dialog-detail;
+            remove-last(value) => { return root.remove-acceleration-digit(value); }
+            save => { root.dialog-submit("", false); }
+            close => { root.dialog-close(); }
+        }
+    }
+
+    if root.dialog-mode == "temperature": FadeIn {
+        from-y: 12px;
+        TemperatureDialog {
+
+            busy: root.printer-setting-busy;
+            ready: root.ready;
+            title: root.dialog-title;
+            icon: root.dialog-icon;
+            current: root.dialog-current;
+            target: root.temperature-target;
+            maximum: root.temperature-max;
+            error: root.dialog-detail;
+            entry <=> root.dialog-value;
+            erase => { root.erase-key(); }
+            save(value) => { root.dialog-submit(value, false); }
+            close => { root.dialog-close(); }
+        }
+    }
+
+    if root.dialog-mode == "fan": FadeIn {
+        from-y: 12px;
+        FanDialog {
+
+            busy: root.printer-setting-busy;
+            ready: root.ready;
+            title: root.dialog-title;
+            error: root.dialog-detail;
+            initial: root.fan-target;
+            save(value) => { root.dialog-submit("" + value, false); }
+            close => { root.dialog-close(); }
+        }
+    }
+
+    if root.dialog-mode == "number": FadeIn {
+        from-y: 12px;
+        Rectangle {
+            background: #00000099;
             TouchArea {}
-            VerticalLayout {
-                padding: 14px;
-                spacing: 8px;
-                Label { text: I18n.text("select_lane"); font-size: 19px; font-weight: 600; }
-                RowList { rows: root.dialog-options; vertical-stretch: 1; action(name, argument) => { root.action(name, argument); } }
-                HorizontalLayout {
-                    alignment: end;
-                    Tile { label: I18n.text("cancel"); min-width: 90px; fill: transparent; clicked => { root.action("close-print-lanes", ""); } }
-                }
-            }
-        }
-    }
-    if root.dialog-mode == "color": ColorPicker {
+            Rectangle {
+                width: min(parent.width - 20px, 760px);
+                height: min(parent.height - 20px, 420px);
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: 8px;
+                background: Palette.surface;
 
-        title: root.dialog-title;
-        extras-title: root.picker-extras-title;
-        error: root.dialog-detail;
-        selected: root.picker-selected;
-        swatches: root.picker-swatches;
-        extras: root.picker-extras;
-        enabled: root.picker-enabled || root.ready;
-        busy: root.printer-setting-busy;
-        choose(hex) => { root.dialog-submit(hex, false); }
-        close => { root.dialog-close(); }
-    }
-
-    if root.dialog-mode == "speed": SpeedDialog {
-
-        busy: root.printer-setting-busy;
-        ready: root.ready;
-        target: root.speed-target;
-        readout: root.format-speed-percent(root.speed-target);
-        adjust(step) => { root.adjust-speed(step); }
-        acceleration <=> root.speed-acceleration;
-        error: root.dialog-detail;
-        remove-last(value) => { return root.remove-acceleration-digit(value); }
-        save => { root.dialog-submit("", false); }
-        close => { root.dialog-close(); }
-    }
-
-    if root.dialog-mode == "temperature": TemperatureDialog {
-
-        busy: root.printer-setting-busy;
-        ready: root.ready;
-        title: root.dialog-title;
-        icon: root.dialog-icon;
-        current: root.dialog-current;
-        target: root.temperature-target;
-        maximum: root.temperature-max;
-        error: root.dialog-detail;
-        entry <=> root.dialog-value;
-        erase => { root.erase-key(); }
-        save(value) => { root.dialog-submit(value, false); }
-        close => { root.dialog-close(); }
-    }
-
-    if root.dialog-mode == "fan": FanDialog {
-
-        busy: root.printer-setting-busy;
-        ready: root.ready;
-        title: root.dialog-title;
-        error: root.dialog-detail;
-        initial: root.fan-target;
-        save(value) => { root.dialog-submit("" + value, false); }
-        close => { root.dialog-close(); }
-    }
-
-    if root.dialog-mode == "number": Rectangle {
-        background: #00000099;
-        TouchArea {}
-        Rectangle {
-            width: min(parent.width - 20px, 760px);
-            height: min(parent.height - 20px, 420px);
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            border-radius: 8px;
-            background: Palette.surface;
-
-            VerticalLayout {
-                padding: 16px;
-                spacing: 9px;
-                HorizontalLayout {
+                VerticalLayout {
+                    padding: 16px;
                     spacing: 9px;
-                    Mdi { text: root.dialog-icon; font-size: 26px; width: 28px; }
-                    Label { text: root.dialog-title; font-size: 21px; font-weight: 600; horizontal-stretch: 1; }
-                }
-                HorizontalLayout {
-                    vertical-stretch: 1;
-                    spacing: 12px;
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 9px;
+                        Mdi { text: root.dialog-icon; font-size: 26px; width: 28px; }
+                        Label { text: root.dialog-title; font-size: 21px; font-weight: 600; horizontal-stretch: 1; }
+                    }
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 12px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 8px;
 
-                        Rectangle {
-                            vertical-stretch: 1;
-                            background: Palette.raised;
-                            border-radius: 6px;
-                            VerticalLayout {
-                                padding: 10px;
-                                alignment: center;
-                                Label { text: I18n.text("target"); color: Palette.muted; }
-                                Label {
-                                    text: (root.dialog-value == "" ? "0" : root.dialog-value) + root.dialog-unit;
-                                    font-size: 29px; color: Palette.accent; font-weight: 700;
+                            Rectangle {
+                                vertical-stretch: 1;
+                                background: Palette.raised;
+                                border-radius: 6px;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    alignment: center;
+                                    Label { text: I18n.text("target"); color: Palette.muted; }
+                                    Label {
+                                        text: (root.dialog-value == "" ? "0" : root.dialog-value) + root.dialog-unit;
+                                        font-size: 29px; color: Palette.accent; font-weight: 700;
+                                    }
+                                }
+                            }
+
+                            if root.dialog-current != "": Rectangle {
+                                vertical-stretch: 1;
+                                background: Palette.raised;
+                                border-radius: 6px;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    alignment: center;
+                                    Label { text: I18n.text("current"); color: Palette.muted; }
+                                    Label { text: root.dialog-current; font-size: 21px; font-weight: 600; }
+                                }
+                            }
+
+                            if root.dialog-limit != "": Rectangle {
+                                vertical-stretch: 1;
+                                background: Palette.raised;
+                                border-radius: 6px;
+                                VerticalLayout {
+                                    padding: 10px;
+                                    alignment: center;
+                                    Label { text: I18n.text("maximum"); color: Palette.muted; }
+                                    Label { text: root.dialog-limit; font-size: 21px; font-weight: 600; }
                                 }
                             }
                         }
 
-                        if root.dialog-current != "": Rectangle {
-                            vertical-stretch: 1;
-                            background: Palette.raised;
-                            border-radius: 6px;
-                            VerticalLayout {
-                                padding: 10px;
-                                alignment: center;
-                                Label { text: I18n.text("current"); color: Palette.muted; }
-                                Label { text: root.dialog-current; font-size: 21px; font-weight: 600; }
-                            }
-                        }
-
-                        if root.dialog-limit != "": Rectangle {
-                            vertical-stretch: 1;
-                            background: Palette.raised;
-                            border-radius: 6px;
-                            VerticalLayout {
-                                padding: 10px;
-                                alignment: center;
-                                Label { text: I18n.text("maximum"); color: Palette.muted; }
-                                Label { text: root.dialog-limit; font-size: 21px; font-weight: 600; }
+                        pad := Rectangle {
+                            horizontal-stretch: 2;
+                            private property <length> key-width: (self.width - 16px) / 3;
+                            private property <length> key-height: (self.height - 24px) / 4;
+                            for key[index] in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "clear", "0", "erase"]: Tile {
+                                x: mod(index, 3) * (pad.key-width + 8px);
+                                y: floor(index / 3) * (pad.key-height + 8px);
+                                width: pad.key-width;
+                                height: pad.key-height;
+                                min-height: 0px;
+                                icon: key == "clear" ? Icons.trash-can-outline : key == "erase" ? Icons.backspace-outline : "";
+                                label: key == "clear" || key == "erase" ? "" : key;
+                                clicked => {
+                                    if key == "clear" {
+                                        root.dialog-value = "";
+                                    } else if key == "erase" {
+                                        root.erase-key();
+                                    } else {
+                                        root.dialog-value = root.first-number-key ? key : root.dialog-value + key;
+                                    }
+                                    root.first-number-key = false;
+                                }
                             }
                         }
                     }
 
-                    pad := Rectangle {
-                        horizontal-stretch: 2;
-                        private property <length> key-width: (self.width - 16px) / 3;
-                        private property <length> key-height: (self.height - 24px) / 4;
-                        for key[index] in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "clear", "0", "erase"]: Tile {
-                            x: mod(index, 3) * (pad.key-width + 8px);
-                            y: floor(index / 3) * (pad.key-height + 8px);
-                            width: pad.key-width;
-                            height: pad.key-height;
-                            min-height: 0px;
-                            icon: key == "clear" ? Icons.trash-can-outline : key == "erase" ? Icons.backspace-outline : "";
-                            label: key == "clear" || key == "erase" ? "" : key;
+                    HorizontalLayout {
+                        spacing: 7px;
+                        Label { text: root.dialog-detail; color: Palette.muted; font-size: 13px; horizontal-stretch: 1; }
+                        if root.dialog-unit == " mm": Tile {
+                            label: ".";
                             clicked => {
-                                if key == "clear" {
-                                    root.dialog-value = "";
-                                } else if key == "erase" {
-                                    root.erase-key();
-                                } else {
-                                    root.dialog-value = root.first-number-key ? key : root.dialog-value + key;
-                                }
-                                root.first-number-key = false;
+                                if root.first-number-key { root.dialog-value = "0."; root.first-number-key = false; }
+                                else if root.dialog-value.is-float() { root.dialog-value += "."; }
                             }
                         }
+                        Tile { label: I18n.text("cancel"); fill: transparent; clicked => { root.dialog-close(); } }
+                        Tile { label: I18n.text("set"); active: true; clicked => { root.dialog-submit(root.dialog-value == "" ? "0" : root.dialog-value, false); } }
                     }
-                }
-
-                HorizontalLayout {
-                    spacing: 7px;
-                    Label { text: root.dialog-detail; color: Palette.muted; font-size: 13px; horizontal-stretch: 1; }
-                    if root.dialog-unit == " mm": Tile {
-                        label: ".";
-                        clicked => {
-                            if root.first-number-key { root.dialog-value = "0."; root.first-number-key = false; }
-                            else if root.dialog-value.is-float() { root.dialog-value += "."; }
-                        }
-                    }
-                    Tile { label: I18n.text("cancel"); fill: transparent; clicked => { root.dialog-close(); } }
-                    Tile { label: I18n.text("set"); active: true; clicked => { root.dialog-submit(root.dialog-value == "" ? "0" : root.dialog-value, false); } }
                 }
             }
         }
     }
 
-    if root.dialog-mode != "" && root.dialog-mode != "power" && root.dialog-mode != "number" && root.dialog-mode != "temperature" && root.dialog-mode != "fan" && root.dialog-mode != "speed" && root.dialog-mode != "color" && !root.file-dialog: Rectangle {
-        background: #00000099;
-        TouchArea {}
+    if root.dialog-mode != "" && root.dialog-mode != "power" && root.dialog-mode != "number" && root.dialog-mode != "temperature" && root.dialog-mode != "fan" && root.dialog-mode != "speed" && root.dialog-mode != "color" && !root.file-dialog: FadeIn {
+        from-y: 12px;
         Rectangle {
-            width: min(parent.width - 22px, 520px);
-            height: min(parent.height - 18px, dialog-layout.preferred-height + 4px);
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            border-radius: 8px;
-            background: Palette.surface;
+            background: #00000099;
+            TouchArea {}
+            Rectangle {
+                width: min(parent.width - 22px, 520px);
+                height: min(parent.height - 18px, dialog-layout.preferred-height + 4px);
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: 8px;
+                background: Palette.surface;
 
-            dialog-layout := VerticalLayout {
-                padding: 10px;
-                spacing: 6px;
-                Label { text: root.dialog-title; font-size: 19px; font-weight: 700; }
-                if root.dialog-detail != "": Text { text: root.dialog-detail; color: Palette.muted; wrap: word-wrap; }
-                if root.dialog-image.width > 0: Image { source: root.dialog-image; image-fit: contain; height: 100px; }
-                if root.dialog-mode == "menu": VerticalLayout {
+                dialog-layout := VerticalLayout {
+                    padding: 10px;
                     spacing: 6px;
-                    for option in root.dialog-options: Tile {
-                        label: option.title;
-                        icon: option.icon;
-                        clicked => { root.action(option.action, option.argument); }
+                    Label { text: root.dialog-title; font-size: 19px; font-weight: 700; }
+                    if root.dialog-detail != "": Text { text: root.dialog-detail; color: Palette.muted; wrap: word-wrap; }
+                    if root.dialog-image.width > 0: Image { source: root.dialog-image; image-fit: contain; height: 100px; }
+                    if root.dialog-mode == "menu": VerticalLayout {
+                        spacing: 6px;
+                        for option in root.dialog-options: Tile {
+                            label: option.title;
+                            icon: option.icon;
+                            clicked => { root.action(option.action, option.argument); }
+                        }
                     }
-                }
-                if root.dialog-mode == "text": Rectangle {
-                    height: 48px;
-                    border-width: 1px;
-                    border-color: Palette.divider;
-                    border-radius: 5px;
-                    clip: true;
-                    if root.dialog-secret: TextInput {
-                        x: 12px; width: parent.width - 24px;
-                        text: root.dialog-value; input-type: password; read-only: true;
-                        color: Palette.ink; vertical-alignment: center;
+                    if root.dialog-mode == "text": Rectangle {
+                        height: 48px;
+                        border-width: 1px;
+                        border-color: Palette.divider;
+                        border-radius: 5px;
+                        clip: true;
+                        if root.dialog-secret: TextInput {
+                            x: 12px; width: parent.width - 24px;
+                            text: root.dialog-value; input-type: password; read-only: true;
+                            color: Palette.ink; vertical-alignment: center;
+                        }
+                        if !root.dialog-secret: Label {
+                            x: 12px; width: parent.width - 24px;
+                            text: root.dialog-value == "" ? "…" : root.dialog-value;
+                        }
+                        TouchArea { clicked => { root.keyboard-target = "dialog"; } }
                     }
-                    if !root.dialog-secret: Label {
-                        x: 12px; width: parent.width - 24px;
-                        text: root.dialog-value == "" ? "…" : root.dialog-value;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Tile { label: I18n.text("back"); clicked => { root.dialog-close(); } }
+                        if root.dialog-mode != "info" && root.dialog-mode != "menu": Tile { label: I18n.text("ok_uppercase"); active: true; clicked => { root.dialog-submit(root.dialog-value, false); } }
                     }
-                    TouchArea { clicked => { root.keyboard-target = "dialog"; } }
-                }
-                HorizontalLayout {
-                    spacing: 6px;
-                    Tile { label: I18n.text("back"); clicked => { root.dialog-close(); } }
-                    if root.dialog-mode != "info" && root.dialog-mode != "menu": Tile { label: I18n.text("ok_uppercase"); active: true; clicked => { root.dialog-submit(root.dialog-value, false); } }
                 }
             }
         }
@@ -934,87 +1023,133 @@ export component Moondash inherits Window {
         }
     }
 
-    if root.network-dialog != "": WifiDialogs {
-        mode: root.network-dialog;
-        job: root.network-job;
-        job-target: root.network-job-target;
-        error: root.network-error;
-        ssid: root.network-ssid;
-        password: root.network-password;
-        password-title: root.network-password-title;
-        scanned: root.network-scanned;
-        scan-cached: root.network-scan-cached;
-        saved: root.network-saved;
-        action(name, argument) => { root.action(name, argument); }
-        edit(field) => { root.keyboard-target = field; }
-    }
-
-    if root.keyboard-target == "wifi-ssid" && root.network-dialog == "hidden": Keyboard {
-        title: I18n.text("ssid");
-        value <=> root.network-ssid;
-        erase => { root.keyboard-erase("wifi-ssid"); }
-        accepted => { root.keyboard-target = "wifi-password"; }
-        dismissed => { root.close-keyboard(); }
-    }
-
-    if root.keyboard-target == "wifi-password" && (root.network-dialog == "hidden" || root.network-dialog == "password"): Keyboard {
-        secret: true;
-        title: I18n.text("password");
-        value <=> root.network-password;
-        erase => { root.keyboard-erase("wifi-password"); }
-        accepted => { root.close-keyboard(); }
-        dismissed => { root.close-keyboard(); }
-    }
-
-    if root.keyboard-target == "shortcut-input" && root.shortcut-editor: Keyboard {
-        title: root.shortcut-input-title;
-        value <=> root.shortcut-input;
-        erase => { root.keyboard-erase("shortcut-input"); }
-        accepted => {
-            root.action("shortcut-" + root.shortcut-input-field, root.shortcut-input);
-            root.close-keyboard();
+    if root.network-dialog != "": FadeIn {
+        from-y: 12px;
+        WifiDialogs {
+            mode: root.network-dialog;
+            job: root.network-job;
+            job-target: root.network-job-target;
+            error: root.network-error;
+            ssid: root.network-ssid;
+            password: root.network-password;
+            password-title: root.network-password-title;
+            scanned: root.network-scanned;
+            scan-cached: root.network-scan-cached;
+            saved: root.network-saved;
+            action(name, argument) => { root.action(name, argument); }
+            edit(field) => { root.keyboard-target = field; }
         }
-        dismissed => { root.close-keyboard(); }
     }
 
-    if root.keyboard-target == "filter": Keyboard {
-
-        title: I18n.text("filter_print_files_by_name");
-        value <=> root.filter;
-        edited(value) => { root.filter-edited(value); }
-        erase => { root.keyboard-erase("filter"); }
-        accepted => { root.action("file-filter-done", ""); root.close-keyboard(); }
-        dismissed => { root.close-keyboard(); }
+    if root.keyboard-target == "wifi-ssid" && root.network-dialog == "hidden": FadeIn {
+        width: parent.width;
+        height: parent.height;
+        from-y: 24px;
+        Keyboard {
+            title: I18n.text("ssid");
+            value <=> root.network-ssid;
+            erase => { root.keyboard-erase("wifi-ssid"); }
+            accepted => { root.keyboard-target = "wifi-password"; }
+            dismissed => { root.close-keyboard(); }
+        }
     }
 
-    if root.keyboard-target == "dialog" && root.dialog-mode == "text": Keyboard {
-
-        secret: root.dialog-secret;
-        title: root.dialog-title;
-        value <=> root.dialog-value;
-        erase => { root.erase-key(); }
-        accepted => { root.close-keyboard(); }
-        dismissed => { root.close-keyboard(); }
+    if root.keyboard-target == "wifi-password" && (root.network-dialog == "hidden" || root.network-dialog == "password"): FadeIn {
+        width: parent.width;
+        height: parent.height;
+        from-y: 24px;
+        Keyboard {
+            secret: true;
+            title: I18n.text("password");
+            value <=> root.network-password;
+            erase => { root.keyboard-erase("wifi-password"); }
+            accepted => { root.close-keyboard(); }
+            dismissed => { root.close-keyboard(); }
+        }
     }
 
-    if root.keyboard-target == "move-name": Keyboard {
-
-        title: I18n.text("filename");
-        value <=> root.move-name;
-        edited(_) => { root.picker-edited(); }
-        erase => { root.keyboard-erase("move-name"); }
-        accepted => { root.close-keyboard(); }
-        dismissed => { root.close-keyboard(); }
+    if root.keyboard-target == "shortcut-input" && root.shortcut-editor: FadeIn {
+        width: parent.width;
+        height: parent.height;
+        from-y: 24px;
+        Keyboard {
+            title: root.shortcut-input-title;
+            value <=> root.shortcut-input;
+            erase => { root.keyboard-erase("shortcut-input"); }
+            accepted => {
+                root.action("shortcut-" + root.shortcut-input-field, root.shortcut-input);
+                root.close-keyboard();
+            }
+            dismissed => { root.close-keyboard(); }
+        }
     }
 
-    if root.keyboard-target == "folder-name": Keyboard {
+    if root.keyboard-target == "filter": FadeIn {
+        width: parent.width;
+        height: parent.height;
+        from-y: 24px;
+        Keyboard {
 
-        title: I18n.text("folder_name");
-        value <=> root.folder-name;
-        edited(_) => { root.picker-edited(); }
-        erase => { root.keyboard-erase("folder-name"); }
-        accepted => { root.close-keyboard(); }
-        dismissed => { root.close-keyboard(); }
+            title: I18n.text("filter_print_files_by_name");
+            value <=> root.filter;
+            edited(value) => { root.filter-edited(value); }
+            erase => { root.keyboard-erase("filter"); }
+            accepted => { root.action("file-filter-done", ""); root.close-keyboard(); }
+            dismissed => { root.close-keyboard(); }
+        }
+    }
+
+    if root.keyboard-target == "dialog" && root.dialog-mode == "text": FadeIn {
+        width: parent.width;
+        height: parent.height;
+        from-y: 24px;
+        Keyboard {
+
+            secret: root.dialog-secret;
+            title: root.dialog-title;
+            value <=> root.dialog-value;
+            erase => { root.erase-key(); }
+            accepted => { root.close-keyboard(); }
+            dismissed => { root.close-keyboard(); }
+        }
+    }
+
+    if root.keyboard-target == "move-name": FadeIn {
+        width: parent.width;
+        height: parent.height;
+        from-y: 24px;
+        Keyboard {
+
+            title: I18n.text("filename");
+            value <=> root.move-name;
+            edited(_) => { root.picker-edited(); }
+            erase => { root.keyboard-erase("move-name"); }
+            accepted => { root.close-keyboard(); }
+            dismissed => { root.close-keyboard(); }
+        }
+    }
+
+    if root.keyboard-target == "folder-name": FadeIn {
+        width: parent.width;
+        height: parent.height;
+        from-y: 24px;
+        Keyboard {
+
+            title: I18n.text("folder_name");
+            value <=> root.folder-name;
+            edited(_) => { root.picker-edited(); }
+            erase => { root.keyboard-erase("folder-name"); }
+            accepted => { root.close-keyboard(); }
+            dismissed => { root.close-keyboard(); }
+        }
+    }
+
+    if root.dialog-fade-serial > 0: Rectangle {
+        for fade in [root.dialog-fade-serial]: SnapshotFade {
+            width: root.width;
+            height: root.height;
+            source: root.dialog-fade-snapshot;
+        }
     }
 
     if root.starting: StartupScreen {

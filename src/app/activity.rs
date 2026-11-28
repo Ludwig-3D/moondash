@@ -119,6 +119,7 @@ pub(super) fn setting_name(path: &str) -> &str {
     match path {
         "styling.darkmode" => "Dark mode",
         "styling.advanced_states" => "Advanced states",
+        "styling.animations" => "Animations",
         "styling.primary" => "Primary theme color",
         "styling.secondary" => "Secondary theme color",
         "system.language" => "Language",
@@ -136,7 +137,7 @@ pub(super) fn setting_value(path: &str, config: &serde_json::Value) -> Option<St
     let value = &config[section][key];
     let toggle = |default| value.as_bool().unwrap_or(default).to_string();
     Some(match path {
-        "styling.darkmode" | "system.use_idle_timeout" => toggle(true),
+        "styling.darkmode" | "styling.animations" | "system.use_idle_timeout" => toggle(true),
         "styling.advanced_states" => toggle(false),
         "system.idle_timeout" => format!("{} s", value.as_u64().unwrap_or(900)),
         "system.language" => match value.as_str() {

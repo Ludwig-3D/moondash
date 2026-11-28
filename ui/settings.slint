@@ -2,6 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { I18n } from "i18n.slint";
 import { Icons } from "icons.slint";
 import { BusyCircle, Palette, Row, Label, Mdi, Tile } from "widgets.slint";
+import { FadeIn, Motion } from "motion.slint";
 
 export component Toggle inherits Rectangle {
     in property <bool> checked;
@@ -122,7 +123,7 @@ export component ConfigForm inherits Rectangle {
 
     function choose(index: int) {
         let action = root.menu-action;
-        root.menu-action = "";
+        Motion.fade-out(); root.menu-action = "";
         if index != root.selected-option {
             root.action(action, root.menu-options[index].value);
         }
@@ -242,40 +243,44 @@ export component ConfigForm inherits Rectangle {
         width: root.width;
         height: root.height;
         key-pressed(event) => {
-            if (event.text == Key.Escape) { root.menu-action = ""; return accept; }
+            if (event.text == Key.Escape) { Motion.fade-out(); root.menu-action = ""; return accept; }
             if (event.text == Key.UpArrow) { root.focused-option = max(0, root.focused-option - 1); return accept; }
             if (event.text == Key.DownArrow) { root.focused-option = min(root.menu-options.length - 1, root.focused-option + 1); return accept; }
             if (event.text == Key.Return || event.text == " ") { root.choose(root.focused-option); return accept; }
             return reject;
         }
-        if root.menu-action != "": Rectangle {
-            width: root.width;
-            height: root.height;
-            TouchArea { clicked => { root.menu-action = ""; } }
+        if root.menu-action != "": FadeIn {
+            width: parent.width;
+            height: parent.height;
             Rectangle {
-                x: root.menu-x;
-                y: root.menu-y;
-                width: root.menu-width;
-                height: root.menu-height;
-                border-radius: 5px;
-                border-width: 1px;
-                border-color: Palette.divider;
-                background: Palette.raised;
-                VerticalLayout {
-                    padding: 4px;
-                    for option[index] in root.menu-options: Tile {
-                        height: 40px;
-                        accessible-role: button;
-                        accessible-label: option.label;
-                        accessible-action-default => { root.choose(index); }
-                        fill: root.focused-option == index ? Palette.accent.transparentize(86%) : transparent;
-                        ink: root.selected-option == index ? Palette.accent : Palette.ink;
-                        clicked => { root.choose(index); }
-                        Label {
-                            x: 12px;
-                            width: parent.width - 24px;
-                            color: parent.ink;
-                            text: option.label;
+                width: root.width;
+                height: root.height;
+                TouchArea { clicked => { Motion.fade-out(); root.menu-action = ""; } }
+                Rectangle {
+                    x: root.menu-x;
+                    y: root.menu-y;
+                    width: root.menu-width;
+                    height: root.menu-height;
+                    border-radius: 5px;
+                    border-width: 1px;
+                    border-color: Palette.divider;
+                    background: Palette.raised;
+                    VerticalLayout {
+                        padding: 4px;
+                        for option[index] in root.menu-options: Tile {
+                            height: 40px;
+                            accessible-role: button;
+                            accessible-label: option.label;
+                            accessible-action-default => { root.choose(index); }
+                            fill: root.focused-option == index ? Palette.accent.transparentize(86%) : transparent;
+                            ink: root.selected-option == index ? Palette.accent : Palette.ink;
+                            clicked => { root.choose(index); }
+                            Label {
+                                x: 12px;
+                                width: parent.width - 24px;
+                                color: parent.ink;
+                                text: option.label;
+                            }
                         }
                     }
                 }

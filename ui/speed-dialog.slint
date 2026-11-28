@@ -3,6 +3,7 @@ import { Spinner } from "std-widgets.slint";
 import { GaugeSteps, PercentGauge } from "percent-gauge.slint";
 import { NumberPad } from "number-pad.slint";
 import { Label, Palette, Tile } from "widgets.slint";
+import { FadeIn, Motion } from "motion.slint";
 
 component AccelerationEditor inherits Rectangle {
 
@@ -285,14 +286,19 @@ export component SpeedDialog inherits Rectangle {
         }
     }
 
-    if root.editing-acceleration: AccelerationEditor {
+    if root.editing-acceleration: FadeIn {
+        width: parent.width;
+        height: parent.height;
+        from-y: 12px;
+        AccelerationEditor {
 
-        current: root.acceleration;
-        remove-last(value) => { return root.remove-last(value); }
-        commit(value) => {
-            root.acceleration = value;
-            root.editing-acceleration = false;
+            current: root.acceleration;
+            remove-last(value) => { return root.remove-last(value); }
+            commit(value) => {
+                root.acceleration = value;
+                Motion.fade-out(); root.editing-acceleration = false;
+            }
+            close => { Motion.fade-out(); root.editing-acceleration = false; }
         }
-        close => { root.editing-acceleration = false; }
     }
 }

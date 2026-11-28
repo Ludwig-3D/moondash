@@ -11,6 +11,7 @@ pub fn default_config() -> Value {
             "primary": "",
             "secondary": "",
             "advanced_states": false,
+            "animations": true,
             "printfiles_grid_row": null,
             "printfiles_grid_columns": null
         },

@@ -2,6 +2,7 @@ import { LineEdit, ScrollView } from "std-widgets.slint";
 import { I18n } from "i18n.slint";
 import { Icons } from "icons.slint";
 import { Label, Mdi, Palette, Row, Tile } from "widgets.slint";
+import { FadeIn, Motion } from "motion.slint";
 
 export struct ShortcutOption {
     label: string,
@@ -164,7 +165,7 @@ export component ShortcutEditor inherits Rectangle {
 
     function choose(value: string) {
         root.action("shortcut-" + root.picker, value);
-        root.picker = "";
+        Motion.fade-out(); root.picker = "";
     }
 
     dialog := Rectangle {
@@ -265,70 +266,75 @@ export component ShortcutEditor inherits Rectangle {
         }
     }
 
-    if root.picker != "": Rectangle {
-        background: #00000065;
-        TouchArea { clicked => { root.picker = ""; } }
-        picker-dialog := Rectangle {
-            width: min(parent.width - 40px, 440px);
-            height: min(parent.height - 44px, 398px);
-            background: Palette.surface;
-            border-radius: 8px;
-            border-width: 1px;
-            border-color: Palette.divider;
-            TouchArea {}
-            VerticalLayout {
-                padding: 10px;
-                spacing: 6px;
-                Label { text: root.picker-title; font-size: 18px; height: 30px; }
-                if root.picker != "icon": LineEdit {
-                    height: 35px;
-                    text <=> root.filter;
-                    placeholder-text: I18n.text("shortcut_filter");
-                }
-                ScrollView {
-                    vertical-stretch: 1;
-                    horizontal-scrollbar-policy: always-off;
-                    mouse-drag-pan-enabled: true;
-                    VerticalLayout {
-                        alignment: start;
-                        if root.picker == "active" || root.picker == "sensor": Tile {
-                            label: I18n.text("network_none");
-                            fill: transparent;
-                            clicked => { root.choose(""); }
-                        }
-                        for option in root.choices: VerticalLayout {
-                            if root.filter == "" || option.label.to-lowercase().starts-with(root.filter.to-lowercase()): Tile {
-                                height: 36px;
-                                fill: option.label == root.current-value ? Palette.accent.transparentize(86%) : transparent;
-                                clicked => { root.choose(option.label); }
-                                HorizontalLayout {
-                                    padding-left: 10px;
-                                    spacing: 8px;
-                                    if option.icon != "": Mdi { text: option.icon; width: 24px; font-size: 20px; }
-                                    Label { text: option.label; horizontal-stretch: 1; }
+    if root.picker != "": FadeIn {
+        width: parent.width;
+        height: parent.height;
+        from-y: 12px;
+        Rectangle {
+            background: #00000065;
+            TouchArea { clicked => { Motion.fade-out(); root.picker = ""; } }
+            picker-dialog := Rectangle {
+                width: min(parent.width - 40px, 440px);
+                height: min(parent.height - 44px, 398px);
+                background: Palette.surface;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Palette.divider;
+                TouchArea {}
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 6px;
+                    Label { text: root.picker-title; font-size: 18px; height: 30px; }
+                    if root.picker != "icon": LineEdit {
+                        height: 35px;
+                        text <=> root.filter;
+                        placeholder-text: I18n.text("shortcut_filter");
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        horizontal-scrollbar-policy: always-off;
+                        mouse-drag-pan-enabled: true;
+                        VerticalLayout {
+                            alignment: start;
+                            if root.picker == "active" || root.picker == "sensor": Tile {
+                                label: I18n.text("network_none");
+                                fill: transparent;
+                                clicked => { root.choose(""); }
+                            }
+                            for option in root.choices: VerticalLayout {
+                                if root.filter == "" || option.label.to-lowercase().starts-with(root.filter.to-lowercase()): Tile {
+                                    height: 36px;
+                                    fill: option.label == root.current-value ? Palette.accent.transparentize(86%) : transparent;
+                                    clicked => { root.choose(option.label); }
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        spacing: 8px;
+                                        if option.icon != "": Mdi { text: option.icon; width: 24px; font-size: 20px; }
+                                        Label { text: option.label; horizontal-stretch: 1; }
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                HorizontalLayout {
-                    height: 36px;
-                    alignment: end;
-                    spacing: 8px;
-                    Tile {
-                        width: 90px;
-                        label: I18n.text("back");
-                        fill: transparent;
-                        clicked => { root.picker = ""; }
-                    }
-                    if root.picker == "inactive" || root.picker == "active": Tile {
-                        width: min(190px, picker-dialog.width - 118px);
-                        label: I18n.text("shortcut_enter_command");
-                        fill: Palette.accent.transparentize(88%);
-                        ink: Palette.accent;
-                        clicked => {
-                            root.edit(root.picker, root.picker-title, root.current-value);
-                            root.picker = "";
+                    HorizontalLayout {
+                        height: 36px;
+                        alignment: end;
+                        spacing: 8px;
+                        Tile {
+                            width: 90px;
+                            label: I18n.text("back");
+                            fill: transparent;
+                            clicked => { Motion.fade-out(); root.picker = ""; }
+                        }
+                        if root.picker == "inactive" || root.picker == "active": Tile {
+                            width: min(190px, picker-dialog.width - 118px);
+                            label: I18n.text("shortcut_enter_command");
+                            fill: Palette.accent.transparentize(88%);
+                            ink: Palette.accent;
+                            clicked => {
+                                root.edit(root.picker, root.picker-title, root.current-value);
+                                Motion.fade-out(); root.picker = "";
+                            }
                         }
                     }
                 }

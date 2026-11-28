@@ -378,7 +378,7 @@ async fn get_wifi_settings_inner() -> Result<WifiSettings, String> {
 
         let connected_ip = connected_interface.and_then(|iface| iface.ip.clone());
 
-        let enabled = nm.wifi_enabled().await.map_err(|e| e.to_string())?;
+        let enabled = nm.wifi_state().await.map_err(|e| e.to_string())?.enabled;
         let connected_ssid = nm.current_ssid().await;
         let networks = dbus::wifi_lists(&devices, enabled, false)
             .await
@@ -462,7 +462,8 @@ async fn set_wifi_enabled_inner(enabled: bool) -> Result<(), String> {
     {
         let nm = nm().await?;
 
-        nm.set_wifi_enabled(enabled)
+        // nmrs 3: the global radio switch; `set_wifi_enabled` now targets one interface.
+        nm.set_wireless_enabled(enabled)
             .await
             .map_err(|e| e.to_string())?;
 
@@ -510,7 +511,7 @@ async fn scan_wifi_networks_inner() -> Result<WifiScan, String> {
     #[cfg(target_os = "linux")]
     {
         let nm = nm().await?;
-        let enabled = nm.wifi_enabled().await.map_err(|e| e.to_string())?;
+        let enabled = nm.wifi_state().await.map_err(|e| e.to_string())?.enabled;
         let devices = nm
             .list_wireless_devices()
             .await

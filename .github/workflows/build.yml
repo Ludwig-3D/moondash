@@ -13,79 +13,84 @@ jobs:
   check:
     runs-on: [self-hosted, linux, x64]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo test --locked --all-targets
 
   package:
-    name: Package Debian ${{ matrix.suite }} ${{ matrix.arch }}
+    name: Package Debian ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
+        # Each architecture is built once in a bookworm container and packaged for
+        # every suite: a binary linked against bookworm's older glibc runs on trixie,
+        # and the shared libraries it needs keep the same sonames there.
+        # armhf is cross-compiled on x86-64. Building inside an arm32v7 container ran
+        # rustc under QEMU (arm64 runners can't execute 32-bit ARM natively) and took hours.
         include:
-          - {suite: bookworm, arch: amd64, image: 'debian:12', platform: linux/amd64, runner: [self-hosted, linux, x64]}
-          - {suite: trixie, arch: amd64, image: 'debian:13', platform: linux/amd64, runner: [self-hosted, linux, x64]}
-          - {suite: bookworm, arch: arm64, image: 'debian:12', platform: linux/arm64, runner: ubuntu-24.04-arm}
-          - {suite: trixie, arch: arm64, image: 'debian:13', platform: linux/arm64, runner: ubuntu-24.04-arm}
-          # armhf is cross-compiled on x86-64. Building inside an arm32v7 container
-          # ran rustc under QEMU (arm64 runners can't execute 32-bit ARM natively)
-          # and took hours. The Debian image per suite keeps the glibc baseline.
-          - {suite: bookworm, arch: armhf, image: 'debian:12', platform: linux/amd64, runner: ubuntu-24.04, target: armv7-unknown-linux-gnueabihf}
-          - {suite: trixie, arch: armhf, image: 'debian:13', platform: linux/amd64, runner: ubuntu-24.04, target: armv7-unknown-linux-gnueabihf}
+          - {arch: amd64, platform: linux/amd64, runner: [self-hosted, linux, x64]}
+          - {arch: arm64, platform: linux/arm64, runner: ubuntu-24.04-arm}
+          - {arch: armhf, platform: linux/amd64, runner: ubuntu-24.04, target: armv7-unknown-linux-gnueabihf, triple: arm-linux-gnueabihf}
+    env:
+      BUILD_IMAGE: 'debian:12'
+      BUILD_SUITES: 'bookworm trixie'
     steps:
-      - uses: actions/checkout@v4
-      - name: Build and package the native binary
-        if: ${{ !matrix.target }}
+      - uses: actions/checkout@v7
+      # Downloaded crates and compiled dependencies, so later builds only recompile Moondash.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            .cargo-home/registry/index
+            .cargo-home/registry/cache
+            .cargo-home/git/db
+            target
+          key: package-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: package-${{ matrix.arch }}-
+      - name: Build and package
         env:
-          BUILD_IMAGE: ${{ matrix.image }}
           BUILD_PLATFORM: ${{ matrix.platform }}
-          BUILD_SUITE: ${{ matrix.suite }}
-          BUILD_ARCH: ${{ matrix.arch }}
-        run: |
-          docker run --rm --platform "$BUILD_PLATFORM" \
-            -e BUILD_SUITE -e BUILD_ARCH -v "$PWD:/work" -w /work "$BUILD_IMAGE" sh -ec '
-              apt-get update
-              apt-get install -y --no-install-recommends ca-certificates curl build-essential pkg-config libfontconfig1-dev
-              test "$(dpkg --print-architecture)" = "$BUILD_ARCH"
-              curl --proto "=https" --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup.sh
-              sh /tmp/rustup.sh -y --profile minimal
-              . "$HOME/.cargo/env"
-              export CARGO_BUILD_JOBS=4
-              cargo build --locked --release
-              scripts/package-deb.sh target/release/moondash dist-artifacts "$BUILD_SUITE"
-            '
-      - name: Cross-compile and package
-        if: ${{ matrix.target }}
-        env:
-          BUILD_IMAGE: ${{ matrix.image }}
-          BUILD_PLATFORM: ${{ matrix.platform }}
-          BUILD_SUITE: ${{ matrix.suite }}
           BUILD_ARCH: ${{ matrix.arch }}
           BUILD_TARGET: ${{ matrix.target }}
+          BUILD_TRIPLE: ${{ matrix.triple }}
         run: |
           docker run --rm --platform "$BUILD_PLATFORM" \
-            -e BUILD_SUITE -e BUILD_ARCH -e BUILD_TARGET -v "$PWD:/work" -w /work "$BUILD_IMAGE" sh -ec '
-              dpkg --add-architecture "$BUILD_ARCH"
+            -e BUILD_SUITES -e BUILD_ARCH -e BUILD_TARGET -e BUILD_TRIPLE \
+            -e CARGO_HOME=/work/.cargo-home -v "$PWD:/work" -w /work "$BUILD_IMAGE" sh -ec '
+              packages="ca-certificates curl build-essential pkg-config"
+              if [ -n "$BUILD_TARGET" ]; then
+                dpkg --add-architecture "$BUILD_ARCH"
+                packages="$packages crossbuild-essential-$BUILD_ARCH libfontconfig1-dev:$BUILD_ARCH"
+              else
+                packages="$packages libfontconfig1-dev"
+              fi
               apt-get update
-              apt-get install -y --no-install-recommends ca-certificates curl build-essential pkg-config \
-                crossbuild-essential-"$BUILD_ARCH" libfontconfig1-dev:"$BUILD_ARCH"
+              apt-get install -y --no-install-recommends $packages
               curl --proto "=https" --tlsv1.2 -fsSL https://sh.rustup.rs -o /tmp/rustup.sh
-              sh /tmp/rustup.sh -y --profile minimal --target "$BUILD_TARGET"
-              . "$HOME/.cargo/env"
-              triple=arm-linux-gnueabihf
-              target_env=$(echo "$BUILD_TARGET" | tr "a-z-" "A-Z_")
-              export "CARGO_TARGET_${target_env}_LINKER=$triple-gcc"
-              export "CC_$(echo "$BUILD_TARGET" | tr - _)=$triple-gcc"
-              export "CXX_$(echo "$BUILD_TARGET" | tr - _)=$triple-g++"
-              export PKG_CONFIG_ALLOW_CROSS=1
-              export PKG_CONFIG_LIBDIR="/usr/lib/$triple/pkgconfig:/usr/share/pkgconfig"
-              cargo build --locked --release --target "$BUILD_TARGET"
-              DEB_ARCH="$BUILD_ARCH" scripts/package-deb.sh "target/$BUILD_TARGET/release/moondash" dist-artifacts "$BUILD_SUITE"
+              sh /tmp/rustup.sh -y --profile minimal --no-modify-path ${BUILD_TARGET:+--target "$BUILD_TARGET"}
+              . "$CARGO_HOME/env"
+              if [ -n "$BUILD_TARGET" ]; then
+                target_env=$(echo "$BUILD_TARGET" | tr "a-z-" "A-Z_")
+                export "CARGO_TARGET_${target_env}_LINKER=$BUILD_TRIPLE-gcc"
+                export "CC_$(echo "$BUILD_TARGET" | tr - _)=$BUILD_TRIPLE-gcc"
+                export "CXX_$(echo "$BUILD_TARGET" | tr - _)=$BUILD_TRIPLE-g++"
+                export PKG_CONFIG_ALLOW_CROSS=1
+                export PKG_CONFIG_LIBDIR="/usr/lib/$BUILD_TRIPLE/pkgconfig:/usr/share/pkgconfig"
+                cargo build --locked --release --target "$BUILD_TARGET"
+                binary="target/$BUILD_TARGET/release/moondash"
+              else
+                test "$(dpkg --print-architecture)" = "$BUILD_ARCH"
+                cargo build --locked --release
+                binary=target/release/moondash
+              fi
+              for suite in $BUILD_SUITES; do
+                DEB_ARCH="$BUILD_ARCH" scripts/package-deb.sh "$binary" dist-artifacts "$suite"
+              done
             '
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: moondash-${{ matrix.suite }}-${{ matrix.arch }}
+          name: moondash-${{ matrix.arch }}
           path: dist-artifacts/*
           if-no-files-found: error

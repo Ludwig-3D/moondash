@@ -21,6 +21,8 @@ jobs:
 
   package:
     name: Package Debian ${{ matrix.arch }}
+    # Only package code that passed formatting and tests.
+    needs: check
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false

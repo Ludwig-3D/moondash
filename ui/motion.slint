@@ -9,6 +9,38 @@ export global Motion {
     out property <duration> dialog: root.enabled ? 160ms : 0ms;
     out property <duration> page: root.enabled ? 280ms : 0ms;
     out property <duration> tab: root.enabled ? 200ms : 0ms;
+    // Frame handshake: an animation sets `armed` when it is created, and Rust bumps
+    // `frame` after the next frame has been drawn. Animations start then, so a slow
+    // first frame of heavy new content can't swallow them.
+    in-out property <int> frame;
+    in-out property <bool> armed;
+}
+
+// Waits until the content created with it has been drawn once, then reports
+// `started`. Falls back to a timer in case no frame report arrives.
+component FrameGate {
+    out property <bool> started: !Motion.enabled;
+    in property <bool> skip;
+    private property <int> created-at: -1;
+    private property <int> frame: Motion.frame;
+    init => {
+        if root.skip {
+            root.started = true;
+        } else if !root.started {
+            root.created-at = Motion.frame;
+            Motion.armed = true;
+        }
+    }
+    changed frame => {
+        if !root.started && root.created-at >= 0 && root.frame > root.created-at {
+            root.started = true;
+        }
+    }
+    Timer {
+        interval: 300ms;
+        running: !root.started;
+        triggered => { root.started = true; }
+    }
 }
 
 // Pushes its children in from one edge over the full width/height while the previous
@@ -26,7 +58,7 @@ export component Wipe inherits Rectangle {
     private property <int> dx;
     private property <int> dy;
     private property <image> snapshot;
-    private property <bool> shown: !Motion.enabled;
+    private property <bool> shown: gate.started;
     private property <bool> settled: !Motion.enabled;
     private property <length> from-x: root.dx * root.width;
     private property <length> from-y: root.dy * root.height;
@@ -35,16 +67,10 @@ export component Wipe inherits Rectangle {
         root.dy = root.direction-y;
         root.snapshot = root.previous;
         if root.dx == 0 && root.dy == 0 {
-            root.shown = true;
             root.settled = true;
         }
     }
-    // Start on the next event-loop turn; a change made in `init` doesn't animate.
-    Timer {
-        interval: 1ms;
-        running: !root.shown;
-        triggered => { root.shown = true; }
-    }
+    gate := FrameGate { skip: root.direction-x == 0 && root.direction-y == 0; }
     Timer {
         interval: max(1ms, Motion.page);
         running: root.shown && !root.settled;
@@ -74,6 +100,8 @@ export component Wipe inherits Rectangle {
         y: root.shown ? 0px : root.from-y;
         width: root.width;
         height: root.height;
+        // Move a cached image of the page instead of redrawing all of it every frame.
+        cache-rendering-hint: !root.settled;
         animate x, y { duration: Motion.page; easing: ease-in-out; }
         @children
     }
@@ -83,12 +111,8 @@ export component Wipe inherits Rectangle {
 // Images don't take input, so the UI underneath is usable right away. Key it with
 // a single-entry `for` so each new snapshot restarts the fade.
 export component SnapshotFade inherits Image {
-    private property <bool> fading;
-    Timer {
-        interval: 1ms;
-        running: !root.fading;
-        triggered => { root.fading = true; }
-    }
+    private property <bool> fading: gate.started;
+    gate := FrameGate {}
     image-fit: fill;
     opacity: root.fading ? 0 : 1;
     animate opacity { duration: Motion.dialog; easing: ease-in; }
@@ -99,13 +123,13 @@ export component SnapshotFade inherits Image {
 export component FadeIn inherits Rectangle {
     in property <length> from-y: 0px;
 
-    private property <bool> shown: !Motion.enabled;
-    // A change made in `init` lands before the first frame and doesn't animate, so
-    // reveal the content on the next event-loop turn instead.
+    private property <bool> shown: gate.started;
+    private property <bool> settled: !Motion.enabled;
+    gate := FrameGate {}
     Timer {
-        interval: 1ms;
-        running: !root.shown;
-        triggered => { root.shown = true; }
+        interval: max(1ms, Motion.dialog);
+        running: root.shown && !root.settled;
+        triggered => { root.settled = true; }
     }
 
     opacity: root.shown ? 1 : 0;
@@ -115,6 +139,8 @@ export component FadeIn inherits Rectangle {
         y: root.shown ? 0px : root.from-y;
         width: root.width;
         height: root.height;
+        // Fade one cached image of the dialog rather than redrawing it every frame.
+        cache-rendering-hint: !root.settled;
         animate y { duration: Motion.dialog; easing: ease-out; }
         @children
     }

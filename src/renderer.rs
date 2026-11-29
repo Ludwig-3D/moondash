@@ -208,6 +208,21 @@ impl Renderer {
                     record_graphics_api(api);
                 }
                 mesh_renderer.notify(state, api, &mesh_scene, &weak);
+                // An animation waits for its content to be drawn once (see Motion in
+                // motion.slint); report the finished frame on the next event-loop turn.
+                if after_rendering
+                    && let Some(ui) = weak.upgrade()
+                    && ui.global::<crate::Motion>().get_armed()
+                {
+                    let weak = weak.clone();
+                    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+                        if let Some(ui) = weak.upgrade() {
+                            let motion = ui.global::<crate::Motion>();
+                            motion.set_armed(false);
+                            motion.set_frame(motion.get_frame().wrapping_add(1));
+                        }
+                    });
+                }
                 if after_rendering && !scheduled.replace(true) {
                     let started = started.clone();
                     // The notifier runs just before the surface is presented. Confirm

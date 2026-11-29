@@ -113,6 +113,8 @@ export component LockScreen inherits Rectangle {
     in property <float> progress;
     in property <string> print-name;
     in property <string> remaining;
+    // Thumbnail of the current print, shared with the dashboard print card.
+    in property <image> preview;
     in property <bool> pin-required;
     in property <string> error;
     in property <int> error-serial;
@@ -130,32 +132,36 @@ export component LockScreen inherits Rectangle {
     background: Palette.background;
     TouchArea {}
 
+    // Swipe detection sits on a fixed layer: inside the moving face the finger
+    // position would be measured against an element that follows it, and the
+    // drag distance would feed back on itself and jitter.
+    swipe := TouchArea {
+        enabled: !root.pin-stage;
+        moved => { root.drag = max(0px, self.pressed-y - self.mouse-y); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.drag = 0px;
+            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                if root.drag >= root.threshold {
+                    if root.pin-required {
+                        root.pin = "";
+                        root.pin-stage = true;
+                    } else {
+                        root.unlock("");
+                    }
+                }
+                root.drag = 0px;
+            }
+        }
+    }
+
     face := Rectangle {
         y: -root.drag;
         width: root.width;
         height: root.height;
-        opacity: root.pin-stage ? 0 : 1 - 0.6 * root.lift;
+        opacity: 1 - 0.6 * root.lift;
         visible: !root.pin-stage;
-        animate y { duration: swipe.pressed ? 0ms : Motion.dialog; easing: ease-out; }
-
-        swipe := TouchArea {
-            moved => { root.drag = max(0px, self.pressed-y - self.mouse-y); }
-            pointer-event(event) => {
-                if event.kind == PointerEventKind.down {
-                    root.drag = 0px;
-                } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
-                    if root.drag >= root.threshold {
-                        if root.pin-required {
-                            root.pin = "";
-                            root.pin-stage = true;
-                        } else {
-                            root.unlock("");
-                        }
-                    }
-                    root.drag = 0px;
-                }
-            }
-        }
+        animate y, opacity { duration: swipe.pressed ? 0ms : Motion.dialog; easing: ease-out; }
 
         VerticalLayout {
             padding: 24px;
@@ -179,47 +185,66 @@ export component LockScreen inherits Rectangle {
                     height: status.preferred-height;
                     border-radius: 12px;
                     background: Palette.surface;
-                    status := VerticalLayout {
+                    status := HorizontalLayout {
                         padding: 16px;
-                        spacing: 8px;
-                        HorizontalLayout {
-                            spacing: 10px;
-                            Mdi {
-                                text: root.printing ? Icons.printer-3d : Icons.information-outline;
-                                color: Palette.accent;
-                                width: 24px;
-                                font-size: 22px;
+                        spacing: 14px;
+                        if root.printing && root.preview.width > 0: Rectangle {
+                            width: 64px;
+                            height: 64px;
+                            cross-axis-self-alignment: center;
+                            border-radius: 8px;
+                            clip: true;
+                            background: Palette.raised;
+                            Image {
+                                source: root.preview;
+                                width: parent.width;
+                                height: parent.height;
+                                image-fit: contain;
+                            }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Mdi {
+                                    text: root.printing ? Icons.printer-3d : Icons.information-outline;
+                                    color: Palette.accent;
+                                    width: 24px;
+                                    font-size: 22px;
+                                }
+                                Label {
+                                    horizontal-stretch: 1;
+                                    text: root.printing ? root.print-name : root.status-title;
+                                    font-size: 16px;
+                                    font-weight: 600;
+                                }
+                                if root.printing: Label {
+                                    text: round(root.progress * 100) + "%";
+                                    font-size: 16px;
+                                    font-weight: 600;
+                                    color: Palette.accent;
+                                }
+                            }
+                            if root.printing: Rectangle {
+                                height: 8px;
+                                border-radius: 4px;
+                                clip: true;
+                                background: Palette.secondary.transparentize(82%);
+                                Rectangle {
+                                    x: 0px;
+                                    width: parent.width * clamp(root.progress, 0, 1);
+                                    height: parent.height;
+                                    background: Palette.accent;
+                                }
                             }
                             Label {
-                                horizontal-stretch: 1;
-                                text: root.printing ? root.print-name : root.status-title;
-                                font-size: 16px;
-                                font-weight: 600;
-                            }
-                            if root.printing: Label {
-                                text: round(root.progress * 100) + "%";
-                                font-size: 16px;
-                                font-weight: 600;
-                                color: Palette.accent;
-                            }
-                        }
-                        if root.printing: Rectangle {
-                            height: 8px;
-                            border-radius: 4px;
-                            clip: true;
-                            background: Palette.secondary.transparentize(82%);
-                            Rectangle {
-                                x: 0px;
-                                width: parent.width * clamp(root.progress, 0, 1);
-                                height: parent.height;
-                                background: Palette.accent;
-                            }
-                        }
-                        Label {
-                            text: root.printing && root.remaining != "" && root.remaining != "—"
+                                text: root.printing && root.remaining != "" && root.remaining != "—"
                                 ? root.remaining + " · " + root.status-detail : root.status-detail;
-                            color: Palette.muted;
-                            font-size: 13px;
+                                color: Palette.muted;
+                                font-size: 13px;
+                            }
                         }
                     }
                 }

@@ -163,6 +163,40 @@ component DisplayCard inherits Rectangle {
     }
 }
 
+// Fakes a running print so the print UI can be tried without printing.
+component SimulationCard inherits Rectangle {
+    in property <bool> simulating;
+    callback action(string, string);
+    border-radius: 8px;
+    background: Palette.raised;
+
+    VerticalLayout {
+        padding: 12px;
+        padding-top: 10px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Mdi { text: Icons.printer-3d; font-size: 20px; width: 22px; color: Palette.accent; }
+            Label { text: I18n.text("dev_simulation_card"); font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
+        }
+        Rectangle { height: 1px; background: Palette.divider; }
+        Text {
+            text: I18n.text("dev_simulation_hint");
+            color: Palette.muted;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+        Tile {
+            icon: root.simulating ? Icons.stop : Icons.play;
+            label: I18n.text(root.simulating ? "dev_simulation_stop" : "dev_simulation_start");
+            ink: root.simulating ? Palette.error : Palette.accent;
+            fill: (root.simulating ? Palette.error : Palette.accent).transparentize(84%);
+            clicked => { root.action("dev-simulate", ""); }
+        }
+    }
+}
+
 // Developer page: live JSON dumps of the app and Moonraker state.
 export component DevPanel inherits Rectangle {
     // Pretty-printed JSON, filled in by Rust on the "dev-copy" action.
@@ -173,6 +207,7 @@ export component DevPanel inherits Rectangle {
     in property <[InfoCard]> cards-left;
     in property <[InfoCard]> cards-right;
     in property <[InfoRow]> display-rows;
+    in property <bool> simulating;
     in property <string> tab: "other";
     in property <bool> paused;
     in property <bool> afc-available;
@@ -280,6 +315,7 @@ export component DevPanel inherits Rectangle {
                         alignment: start;
                         spacing: 10px;
                         DisplayCard { rows: root.display-rows; action(name, argument) => { root.action(name, argument); } }
+                        SimulationCard { simulating: root.simulating; action(name, argument) => { root.action(name, argument); } }
                         for card in root.cards-left: InfoCardView { card: card; }
                     }
                     if cards.wide: VerticalLayout {
@@ -293,6 +329,7 @@ export component DevPanel inherits Rectangle {
                         alignment: start;
                         spacing: 10px;
                         DisplayCard { rows: root.display-rows; action(name, argument) => { root.action(name, argument); } }
+                        SimulationCard { simulating: root.simulating; action(name, argument) => { root.action(name, argument); } }
                         for card in root.cards-left: InfoCardView { card: card; }
                         for card in root.cards-right: InfoCardView { card: card; }
                     }

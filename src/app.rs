@@ -98,6 +98,10 @@ struct State {
     afc_unit: String,
     tool_view: String,
     mesh_preview: RefCell<Vec<Vec<f64>>>,
+    /// Dev page print simulation; print controls update it instead of the printer.
+    simulation: RefCell<Option<Simulation>>,
+    /// Last real printer status while a simulation patches what the UI shows.
+    real_status: Map<String, Value>,
     mesh_surface: Option<mesh_view::Surface>,
     mesh_scene: mesh_view::SceneHandle,
     queue: Value,
@@ -198,6 +202,8 @@ pub fn start(
         afc_unit: String::new(),
         tool_view: String::new(),
         mesh_preview: RefCell::default(),
+        simulation: RefCell::default(),
+        real_status: Map::new(),
         mesh_surface: None,
         mesh_scene: mesh_scene.clone(),
         queue: Value::Null,
@@ -533,6 +539,21 @@ impl State {
     }
 
     fn tick(&mut self, ui: &Moondash) {
+        let simulation = self
+            .simulation
+            .borrow()
+            .as_ref()
+            .map(|simulation| (simulation.stopped, simulation.due()));
+        match simulation {
+            Some((true, _)) => self.stop_simulation(ui),
+            Some((false, true)) => {
+                if let Some(simulation) = self.simulation.borrow_mut().as_mut() {
+                    simulation.refreshed = Instant::now();
+                }
+                self.set_status(ui, self.real_status.clone());
+            }
+            _ => {}
+        }
         if ui.get_locked() {
             self.update_lock_screen(ui);
         }
@@ -692,6 +713,16 @@ impl State {
         snapshot_fade(ui);
         ui.set_lock_error("".into());
         ui.set_locked(false);
+    }
+
+    /// End the print simulation and show the real printer state again.
+    fn stop_simulation(&mut self, ui: &Moondash) {
+        if self.simulation.borrow_mut().take().is_some() {
+            log::info!(target: "moondash::ui", "Print simulation stopped");
+            ui.set_dev_simulating(false);
+            let real = std::mem::take(&mut self.real_status);
+            self.set_status(ui, real);
+        }
     }
 
     /// Rows of the dev page's Display & lock card.
@@ -1093,6 +1124,15 @@ impl State {
 
     fn send_call(&self, ui: &Moondash, call: Call) -> bool {
         let method = call.method;
+        if let Some(simulation) = self.simulation.borrow_mut().as_mut()
+            && simulation.control(method)
+        {
+            log::info!(target: "moondash::ui", "Print simulation handled {method}");
+            if simulation.stopped {
+                ui.set_message(tr(ui, "dev_simulation_stopped").into());
+            }
+            return true;
+        }
         if !self.online {
             log::warn!(target: "moondash::moonraker", "request method={method} skipped while offline");
             ui.set_message(tr(ui, "moonraker_is_disconnected").into());
@@ -1284,7 +1324,11 @@ impl State {
         }
     }
 
-    fn set_status(&mut self, ui: &Moondash, status: Map<String, Value>) {
+    fn set_status(&mut self, ui: &Moondash, mut status: Map<String, Value>) {
+        if let Some(simulation) = self.simulation.borrow_mut().as_mut() {
+            self.real_status = status.clone();
+            simulation.patch(&mut status);
+        }
         for (object, label) in [("webhooks", "Klipper"), ("print_stats", "print")] {
             let previous = self
                 .status
@@ -1441,6 +1485,10 @@ impl State {
                     format!("preview:{}", self.filename),
                 );
             }
+        }
+        // The simulated file doesn't exist on the printer; show the logo as its thumbnail.
+        if self.simulation.borrow().is_some() && ui.get_preview().size().width == 0 {
+            ui.set_preview(ui.get_logo());
         }
         self.update_shortcuts(ui);
         self.update_notifications(ui);
@@ -4087,6 +4135,17 @@ impl State {
             "unlock" => self.unlock(ui, argument),
             // Dev page: show the lock screen without waiting for the display to sleep.
             "dev-lock" => self.lock(ui),
+            "dev-simulate" => {
+                if self.simulation.borrow().is_some() {
+                    self.stop_simulation(ui);
+                } else {
+                    log::info!(target: "moondash::ui", "Print simulation started");
+                    self.real_status = self.status.clone();
+                    *self.simulation.borrow_mut() = Some(Simulation::new());
+                    ui.set_dev_simulating(true);
+                    self.set_status(ui, self.real_status.clone());
+                }
+            }
             "config-lock" if matches!(argument, "off" | "swipe" | "pin") => {
                 if argument == "pin" && self.lock_pin().is_empty() {
                     // Choose the PIN first; the mode switches once it is saved.
@@ -5772,6 +5831,96 @@ fn snapshot_fade(ui: &Moondash) {
             ui.set_dialog_fade_serial(ui.get_dialog_fade_serial().wrapping_add(1));
         }
         Err(error) => log::debug!(target: "moondash::ui", "no dialog fade snapshot: {error}"),
+    }
+}
+
+/// Fake print for trying the print UI without the printer: a 10-minute, 20-layer job
+/// that loops. It only rewrites the status Moondash displays; nothing is sent.
+struct Simulation {
+    started: Instant,
+    paused: Option<Instant>,
+    paused_for: Duration,
+    refreshed: Instant,
+    stopped: bool,
+}
+
+impl Simulation {
+    const FILE: &str = "moondash_simulation.gcode";
+    const LENGTH: f64 = 600.;
+    const LAYERS: u64 = 20;
+
+    fn new() -> Self {
+        Self {
+            started: Instant::now(),
+            paused: None,
+            paused_for: Duration::ZERO,
+            refreshed: Instant::now(),
+            stopped: false,
+        }
+    }
+
+    fn elapsed(&self) -> f64 {
+        let now = self.paused.unwrap_or_else(Instant::now);
+        (now.duration_since(self.started)
+            .saturating_sub(self.paused_for))
+        .as_secs_f64()
+            % Self::LENGTH
+    }
+
+    fn due(&self) -> bool {
+        self.refreshed.elapsed() >= Duration::from_secs(1)
+    }
+
+    /// Handle a print control call in place of the printer. Returns false for calls
+    /// that should still go to Moonraker.
+    fn control(&mut self, method: &str) -> bool {
+        match method {
+            "printer.print.pause" => {
+                self.paused.get_or_insert_with(Instant::now);
+            }
+            "printer.print.resume" => {
+                if let Some(paused) = self.paused.take() {
+                    self.paused_for += paused.elapsed();
+                }
+            }
+            "printer.print.cancel" | "printer.emergency_stop" => self.stopped = true,
+            _ => return false,
+        }
+        // Show the new state right away instead of on the next refresh.
+        self.refreshed = Instant::now() - Duration::from_secs(1);
+        true
+    }
+
+    fn patch(&self, status: &mut Map<String, Value>) {
+        let elapsed = self.elapsed();
+        let progress = elapsed / Self::LENGTH;
+        let layer = ((progress * Self::LAYERS as f64) as u64 + 1).min(Self::LAYERS);
+        let state = if self.paused.is_some() {
+            "paused"
+        } else {
+            "printing"
+        };
+        status.insert(
+            "print_stats".into(),
+            json!({
+                "state": state,
+                "filename": Self::FILE,
+                "print_duration": elapsed,
+                "total_duration": elapsed,
+                "info": {"current_layer": layer, "total_layer": Self::LAYERS},
+            }),
+        );
+        status.insert(
+            "display_status".into(),
+            json!({
+                "progress": progress,
+                "message": format!("Simulated print, layer {layer} of {}", Self::LAYERS),
+            }),
+        );
+        status.insert(
+            "virtual_sdcard".into(),
+            json!({"progress": progress, "is_active": state == "printing", "file_path": Self::FILE}),
+        );
     }
 }
 

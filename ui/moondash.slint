@@ -265,6 +265,7 @@ export component Moondash inherits Window {
     in property <[JsonRow]> dev-rows;
     in property <[InfoCard]> dev-cards-left;
     in property <[InfoRow]> dev-display-rows;
+    in property <bool> dev-simulating;
     in property <[InfoCard]> dev-cards-right;
     in property <color> picker-selected;
     in property <string> picker-extras-title;
@@ -536,6 +537,7 @@ export component Moondash inherits Window {
                         cards-left: root.dev-cards-left;
                         cards-right: root.dev-cards-right;
                         display-rows: root.dev-display-rows;
+                        simulating: root.dev-simulating;
                         tab: root.dev-tab;
                         paused: root.dev-paused;
                         afc-available: root.has-afc;
@@ -1161,6 +1163,7 @@ export component Moondash inherits Window {
         progress: root.progress;
         print-name: root.print-name;
         remaining: root.remaining;
+        preview: root.preview;
         pin-required: root.lock-pin-required;
         error: root.lock-error;
         error-serial: root.lock-error-serial;

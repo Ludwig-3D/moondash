@@ -3,6 +3,7 @@ import { ScrollView } from "std-widgets.slint";
 import { DashboardStats, DashboardStatsCard } from "dashboard-stats.slint";
 import { Icons } from "icons.slint";
 import { Palette, Row, Label, Mdi, Tile } from "widgets.slint";
+import { Motion } from "motion.slint";
 
 export struct Notification {
     id: string,
@@ -100,19 +101,64 @@ component PrintCardActions inherits Rectangle {
     }
 }
 
+// Single line of text that scrolls in a loop when it is wider than its box, like the
+// old CSS marquee: hold, scroll one copy over, hold, repeat. Static (elided) when
+// animations are off, e.g. on the software renderer.
+component Marquee inherits Rectangle {
+    in property <string> text;
+    private property <length> gap: 48px;
+    private property <length> text-width: first.preferred-width;
+    private property <bool> scrolling: Motion.enabled && root.text-width > root.width;
+    private property <float> phase: root.scrolling ? mod(animation-tick(), 14s) / 14s : 0;
+    // 0–12 % hold, 12–88 % scroll, 88–100 % hold at the seamless loop point.
+    private property <float> travel: clamp((root.phase - 0.12) / 0.76, 0, 1);
+    clip: true;
+
+    first := Label {
+        x: root.scrolling ? -(root.text-width + root.gap) * root.travel : 0px;
+        width: root.scrolling ? root.text-width : root.width;
+        text: root.text;
+        color: Palette.info;
+        font-size: 16px;
+        font-weight: 700;
+    }
+    if root.scrolling: Label {
+        x: first.x + root.text-width + root.gap;
+        width: root.text-width;
+        text: root.text;
+        color: Palette.info;
+        font-size: 16px;
+        font-weight: 700;
+    }
+}
+
+// Printer display message (M117), styled like the old Tauri alert: a tonal info strip
+// with one line of bold text that scrolls when it doesn't fit.
 component Notice inherits Rectangle {
     in property <string> message;
     callback dismissed;
-    min-height: 38px;
-    background: Palette.info.transparentize(82%);
-    border-radius: 6px;
+    height: 40px;
+    background: Palette.info.transparentize(86%);
+    border-radius: 8px;
+    accessible-role: text;
+    accessible-label: root.message;
 
     HorizontalLayout {
-        padding-left: 10px;
+        padding-left: 14px;
+        padding-right: 4px;
         spacing: 6px;
-        Mdi { width: 20px; font-size: 20px; text: Icons.information-outline; color: Palette.info; }
-        Label { text: root.message; horizontal-stretch: 1; font-weight: 600; }
-        Tile { icon: Icons.close; fill: transparent; clicked => { root.dismissed(); } }
+        Marquee { horizontal-stretch: 1; text: root.message; }
+        Tile {
+            width: 32px;
+            height: 32px;
+            cross-axis-self-alignment: center;
+            icon: Icons.close;
+            fill: transparent;
+            ink: Palette.info;
+            accessible-role: button;
+            accessible-label: I18n.text("close");
+            clicked => { root.dismissed(); }
+        }
     }
 }
 
@@ -324,7 +370,7 @@ export component Dashboard inherits HorizontalLayout {
 
             VerticalLayout {
                 Rectangle {
-                    height: root.message == "" ? 48px : 94px;
+                    height: root.message == "" ? 48px : 96px;
                     background: Palette.header;
                     VerticalLayout {
                         padding-left: 14px;
@@ -390,7 +436,7 @@ export component Dashboard inherits HorizontalLayout {
             }
 
             if root.message != "": Notice {
-                x: 12px; y: 12px; width: parent.width - 24px; height: 38px;
+                x: 12px; y: 12px; width: parent.width - 24px;
                 message: root.message;
                 dismissed => { root.action("clear-message", ""); }
             }

@@ -23,6 +23,8 @@ pub fn default_config() -> Value {
             "idle_timeout": 900,
             "idle_unlock": 500,
             "use_idle_timeout": true,
+            "lock_mode": "swipe",
+            "lock_pin": "",
             "renderer": "auto"
         }
     })
@@ -176,6 +178,9 @@ fn parse_scalar(s: &str) -> Value {
         Value::Bool(false)
     } else if s.eq_ignore_ascii_case("null") {
         Value::Null
+    } else if has_leading_zero(s) {
+        // Digits with a leading zero (a PIN like 0123) are text, not a number.
+        json!(s)
     } else if let Ok(i) = s.parse::<i64>() {
         json!(i)
     } else if let Ok(f) = s.parse::<f64>() {
@@ -183,6 +188,11 @@ fn parse_scalar(s: &str) -> Value {
     } else {
         json!(s)
     }
+}
+
+fn has_leading_zero(s: &str) -> bool {
+    let digits = s.strip_prefix('-').unwrap_or(s);
+    digits.len() > 1 && digits.starts_with('0') && digits.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn merge_json(defaults: Value, overrides: Value) -> Value {
@@ -288,5 +298,14 @@ mod tests {
             cfg["shortcutbuttons"][0]["macro_inactive"],
             "SET_PIN PIN=light VALUE=1"
         );
+    }
+
+    #[test]
+    fn leading_zero_digits_stay_text() {
+        let cfg = parse("[system]\nlock_pin: 0123\nidle_timeout: 60\nzoom: 0.5\n").unwrap();
+        assert_eq!(cfg["system"]["lock_pin"], "0123");
+        assert_eq!(cfg["system"]["idle_timeout"], 60);
+        assert_eq!(cfg["system"]["zoom"], 0.5);
+        assert_eq!(parse("[a]\nb: 0\n").unwrap()["a"]["b"], 0);
     }
 }

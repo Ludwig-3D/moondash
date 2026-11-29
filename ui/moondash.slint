@@ -9,6 +9,7 @@ import { LineEdit, TextEdit, ScrollView } from "std-widgets.slint";
 import { Icons } from "icons.slint";
 import { Palette, Row, Label, Mdi, Tile, TabBar, TabItem, RailButton } from "widgets.slint";
 import { FadeIn, Motion, SnapshotFade, Wipe } from "motion.slint";
+import { LockScreen, PinDialog } from "lock-screen.slint";
 import { DashboardStats, StatsAxis, StatsUsage } from "dashboard-stats.slint";
 import { Dashboard, Notification } from "home.slint";
 import { FilamentSensor, MotionPanel, PrintOptions } from "tune.slint";
@@ -93,6 +94,16 @@ export component Moondash inherits Window {
     in property <bool> printing;
     in property <bool> paused;
     in property <bool> sleeping;
+    // Lock screen after the display wakes; text and status are kept current by Rust.
+    in property <bool> locked;
+    in property <string> lock-time;
+    in property <string> lock-date;
+    in property <string> lock-status-title;
+    in property <string> lock-status-detail;
+    in property <bool> lock-pin-required;
+    in property <string> lock-error;
+    in property <int> lock-error-serial;
+    in-out property <bool> pin-dialog;
     in property <bool> debug;
     in property <string> connection;
     in property <string> message;
@@ -221,7 +232,7 @@ export component Moondash inherits Window {
     in property <int> dialog-fade-serial;
     out property <bool> dialog-visible: root.dialog-mode != "" || root.update-dialog != "" || root.folder-picker
         || root.print-lane-picker || root.network-dialog != "" || root.shortcut-editor || root.tool-mesh-3d-open
-        || root.keyboard-target != "";
+        || root.keyboard-target != "" || root.pin-dialog;
     in-out property <string> tab: "motion";
     in property <string> tool-view;
     in property <image> tool-mesh;
@@ -253,6 +264,7 @@ export component Moondash inherits Window {
     in property <bool> dev-paused;
     in property <[JsonRow]> dev-rows;
     in property <[InfoCard]> dev-cards-left;
+    in property <[InfoRow]> dev-display-rows;
     in property <[InfoCard]> dev-cards-right;
     in property <color> picker-selected;
     in property <string> picker-extras-title;
@@ -523,6 +535,7 @@ export component Moondash inherits Window {
                         rows: root.dev-rows;
                         cards-left: root.dev-cards-left;
                         cards-right: root.dev-cards-right;
+                        display-rows: root.dev-display-rows;
                         tab: root.dev-tab;
                         paused: root.dev-paused;
                         afc-available: root.has-afc;
@@ -1126,6 +1139,35 @@ export component Moondash inherits Window {
             accepted => { root.close-keyboard(); }
             dismissed => { root.close-keyboard(); }
         }
+    }
+
+    if root.pin-dialog: FadeIn {
+        from-y: 12px;
+        PinDialog {
+            remove-last(value) => { return root.remove-acceleration-digit(value); }
+            done(pin) => { root.action("lock-pin-set", pin); }
+            cancel => { Motion.fade-out(); root.pin-dialog = false; }
+        }
+    }
+
+    if root.locked: LockScreen {
+        width: root.width;
+        height: root.height;
+        time: root.lock-time;
+        date: root.lock-date;
+        status-title: root.lock-status-title;
+        status-detail: root.lock-status-detail;
+        printing: root.printing || root.paused;
+        progress: root.progress;
+        print-name: root.print-name;
+        remaining: root.remaining;
+        pin-required: root.lock-pin-required;
+        error: root.lock-error;
+        error-serial: root.lock-error-serial;
+        can-stop: root.printing || root.paused;
+        remove-last(value) => { return root.remove-acceleration-digit(value); }
+        unlock(pin) => { root.action("unlock", pin); }
+        emergency => { root.action("emergency", ""); }
     }
 
     if root.dialog-fade-serial > 0: Rectangle {

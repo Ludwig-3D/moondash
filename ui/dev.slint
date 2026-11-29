@@ -118,6 +118,51 @@ component InfoCardView inherits Rectangle {
     }
 }
 
+// Display power and lock screen, with buttons to try them out.
+component DisplayCard inherits Rectangle {
+    in property <[InfoRow]> rows;
+    callback action(string, string);
+    border-radius: 8px;
+    background: Palette.raised;
+
+    VerticalLayout {
+        padding: 12px;
+        padding-top: 10px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Mdi { text: Icons.lock-outline; font-size: 20px; width: 22px; color: Palette.accent; }
+            Label { text: I18n.text("dev_display_card"); font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
+        }
+        Rectangle { height: 1px; background: Palette.divider; }
+        for row in root.rows: HorizontalLayout {
+            spacing: 12px;
+            Label { width: 118px; text: row.label; color: Palette.muted; font-size: 13px; }
+            Label { horizontal-stretch: 1; text: row.value; font-size: 13px; horizontal-alignment: right; }
+        }
+        HorizontalLayout {
+            padding-top: 6px;
+            spacing: 8px;
+            Tile {
+                horizontal-stretch: 1;
+                icon: Icons.power;
+                label: I18n.text("dev_display_off");
+                fill: Palette.surface;
+                clicked => { root.action("sleep", ""); }
+            }
+            Tile {
+                horizontal-stretch: 1;
+                icon: Icons.lock-outline;
+                label: I18n.text("dev_show_lock");
+                ink: Palette.accent;
+                fill: Palette.accent.transparentize(84%);
+                clicked => { root.action("dev-lock", ""); }
+            }
+        }
+    }
+}
+
 // Developer page: live JSON dumps of the app and Moonraker state.
 export component DevPanel inherits Rectangle {
     // Pretty-printed JSON, filled in by Rust on the "dev-copy" action.
@@ -127,6 +172,7 @@ export component DevPanel inherits Rectangle {
     // System tab cards, already balanced into two columns by Rust.
     in property <[InfoCard]> cards-left;
     in property <[InfoCard]> cards-right;
+    in property <[InfoRow]> display-rows;
     in property <string> tab: "other";
     in property <bool> paused;
     in property <bool> afc-available;
@@ -159,11 +205,6 @@ export component DevPanel inherits Rectangle {
                 }
             }
             Rectangle { horizontal-stretch: 1; }
-            Tile {
-                icon: Icons.power; label: I18n.text("sleep");
-                ink: Palette.accent; fill: Palette.accent.transparentize(84%);
-                clicked => { root.action("sleep", ""); }
-            }
             Tile {
                 icon: root.paused ? Icons.play : Icons.pause;
                 label: root.paused ? I18n.text("resume") : I18n.text("pause");
@@ -238,6 +279,7 @@ export component DevPanel inherits Rectangle {
                         width: (parent.width - 10px) / 2;
                         alignment: start;
                         spacing: 10px;
+                        DisplayCard { rows: root.display-rows; action(name, argument) => { root.action(name, argument); } }
                         for card in root.cards-left: InfoCardView { card: card; }
                     }
                     if cards.wide: VerticalLayout {
@@ -250,6 +292,7 @@ export component DevPanel inherits Rectangle {
                         width: parent.width;
                         alignment: start;
                         spacing: 10px;
+                        DisplayCard { rows: root.display-rows; action(name, argument) => { root.action(name, argument); } }
                         for card in root.cards-left: InfoCardView { card: card; }
                         for card in root.cards-right: InfoCardView { card: card; }
                     }

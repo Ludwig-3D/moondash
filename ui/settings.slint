@@ -209,6 +209,25 @@ export component ConfigForm inherits Rectangle {
                     ];
                     open(options, selected, x, y, width) => { root.open-menu(entry.action, options, selected, x, y, width); }
                 }
+                if entry.action == "config-lock": SettingSelect {
+                    label: entry.title;
+                    selected: entry.argument == "off" ? 0 : entry.argument == "pin" ? 2 : 1;
+                    options: [
+                        { label: I18n.text("lock_off"), value: "off" },
+                        { label: I18n.text("lock_swipe_option"), value: "swipe" },
+                        { label: I18n.text("lock_pin_option"), value: "pin" },
+                    ];
+                    open(options, selected, x, y, width) => { root.open-menu(entry.action, options, selected, x, y, width); }
+                }
+                if entry.action == "config-pin": SettingField {
+                    label: entry.title;
+                    value: entry.detail;
+                    icon: Icons.pencil;
+                    accessible-role: button;
+                    accessible-label: entry.title;
+                    accessible-action-default => { self.activated(); }
+                    activated => { root.action(entry.action, entry.argument); }
+                }
                 if entry.action == "config-timeout": SettingSelect {
                     label: entry.title;
                     selected: entry.argument == "60" ? 0 : entry.argument == "300" ? 1 : entry.argument == "900" ? 2

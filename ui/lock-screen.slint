@@ -1,0 +1,383 @@
+import { I18n } from "i18n.slint";
+import { Icons } from "icons.slint";
+import { Label, Mdi, Palette } from "widgets.slint";
+import { FadeIn, Motion } from "motion.slint";
+
+component PinKey inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <string> description;
+    callback clicked;
+    border-radius: 12px;
+    background: touch.pressed ? Palette.ink.transparentize(76%) : Palette.ink.transparentize(90%);
+    animate background { duration: 90ms; }
+    accessible-role: button;
+    accessible-label: root.description != "" ? root.description : root.label;
+    accessible-action-default => { root.clicked(); }
+
+    if root.icon == "": Label { text: root.label; font-size: 24px; horizontal-alignment: center; }
+    if root.icon != "": Mdi { text: root.icon; font-size: 24px; horizontal-alignment: center; }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// 3×4 keypad: digits, a configurable bottom-left key, 0 and backspace.
+export component PinPad inherits Rectangle {
+    in property <string> left-icon: Icons.close;
+    in property <string> left-description;
+    callback digit(string);
+    callback erase;
+    callback left;
+    private property <length> gap: 10px;
+    private property <length> key-width: (self.width - 2 * root.gap) / 3;
+    private property <length> key-height: (self.height - 3 * root.gap) / 4;
+
+    for key[index] in ["1", "2", "3", "4", "5", "6", "7", "8", "9", "left", "0", "erase"]: PinKey {
+        x: mod(index, 3) * (root.key-width + root.gap);
+        y: floor(index / 3) * (root.key-height + root.gap);
+        width: root.key-width;
+        height: root.key-height;
+        label: key;
+        icon: key == "left" ? root.left-icon : key == "erase" ? Icons.backspace-outline : "";
+        description: key == "left" ? root.left-description : key == "erase" ? I18n.text("backspace") : "";
+        clicked => {
+            if key == "left" { root.left(); }
+            else if key == "erase" { root.erase(); }
+            else { root.digit(key); }
+        }
+    }
+}
+
+// One dot per entered digit (at least four slots), red after a wrong entry.
+component PinDots inherits HorizontalLayout {
+    in property <int> count;
+    in property <bool> error;
+    alignment: center;
+    spacing: 14px;
+    for slot in max(4, root.count): Rectangle {
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: root.error ? Palette.error : slot < root.count ? Palette.accent : Palette.muted;
+        background: slot < root.count ? (root.error ? Palette.error : Palette.accent) : transparent;
+    }
+}
+
+// Hold for a second to trigger, so a stray touch on the locked screen can't stop a print.
+component HoldButton inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    callback triggered;
+    private property <bool> holding: touch.pressed;
+    private property <float> fill: root.holding ? 1 : 0;
+    width: content.preferred-width;
+    height: 44px;
+    border-radius: 22px;
+    background: Palette.error.transparentize(80%);
+    clip: true;
+    animate fill { duration: root.holding ? 1s : 150ms; easing: linear; }
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.triggered(); }
+
+    Rectangle {
+        x: 0px;
+        width: parent.width * root.fill;
+        height: parent.height;
+        background: Palette.error.transparentize(45%);
+    }
+    content := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 18px;
+        spacing: 8px;
+        alignment: center;
+        Mdi { text: root.icon; color: Palette.error; width: 22px; font-size: 20px; }
+        Label { text: root.label; color: Palette.error; font-weight: 600; font-size: 14px; }
+    }
+    Timer {
+        interval: 1s;
+        running: root.holding;
+        triggered => { root.triggered(); }
+    }
+    touch := TouchArea {}
+}
+
+// Shown after the display wakes: clock, printer status and swipe up to unlock,
+// followed by a PIN pad when a PIN is configured.
+export component LockScreen inherits Rectangle {
+    in property <string> time;
+    in property <string> date;
+    in property <string> status-title;
+    in property <string> status-detail;
+    in property <bool> printing;
+    in property <float> progress;
+    in property <string> print-name;
+    in property <string> remaining;
+    in property <bool> pin-required;
+    in property <string> error;
+    in property <int> error-serial;
+    in property <bool> can-stop;
+    callback unlock(string);
+    callback emergency;
+
+    private property <bool> pin-stage;
+    private property <string> pin;
+    private property <length> drag;
+    private property <length> threshold: root.height * 0.22;
+    private property <float> lift: min(1, root.drag / root.threshold);
+    changed error-serial => { root.pin = ""; }
+
+    background: Palette.background;
+    TouchArea {}
+
+    face := Rectangle {
+        y: -root.drag;
+        width: root.width;
+        height: root.height;
+        opacity: root.pin-stage ? 0 : 1 - 0.6 * root.lift;
+        visible: !root.pin-stage;
+        animate y { duration: swipe.pressed ? 0ms : Motion.dialog; easing: ease-out; }
+
+        swipe := TouchArea {
+            moved => { root.drag = max(0px, self.pressed-y - self.mouse-y); }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    root.drag = 0px;
+                } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                    if root.drag >= root.threshold {
+                        if root.pin-required {
+                            root.pin = "";
+                            root.pin-stage = true;
+                        } else {
+                            root.unlock("");
+                        }
+                    }
+                    root.drag = 0px;
+                }
+            }
+        }
+
+        VerticalLayout {
+            padding: 24px;
+            padding-top: 28px;
+            spacing: 6px;
+
+            Label {
+                text: root.time;
+                font-size: min(96px, root.height * 0.2);
+                font-weight: 300;
+                horizontal-alignment: center;
+            }
+            Label { text: root.date; font-size: 18px; color: Palette.muted; horizontal-alignment: center; }
+
+            Rectangle { vertical-stretch: 1; min-height: 12px; }
+
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: min(root.width - 48px, 480px);
+                    height: status.preferred-height;
+                    border-radius: 12px;
+                    background: Palette.surface;
+                    status := VerticalLayout {
+                        padding: 16px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Mdi {
+                                text: root.printing ? Icons.printer-3d : Icons.information-outline;
+                                color: Palette.accent;
+                                width: 24px;
+                                font-size: 22px;
+                            }
+                            Label {
+                                horizontal-stretch: 1;
+                                text: root.printing ? root.print-name : root.status-title;
+                                font-size: 16px;
+                                font-weight: 600;
+                            }
+                            if root.printing: Label {
+                                text: round(root.progress * 100) + "%";
+                                font-size: 16px;
+                                font-weight: 600;
+                                color: Palette.accent;
+                            }
+                        }
+                        if root.printing: Rectangle {
+                            height: 8px;
+                            border-radius: 4px;
+                            clip: true;
+                            background: Palette.secondary.transparentize(82%);
+                            Rectangle {
+                                x: 0px;
+                                width: parent.width * clamp(root.progress, 0, 1);
+                                height: parent.height;
+                                background: Palette.accent;
+                            }
+                        }
+                        Label {
+                            text: root.printing && root.remaining != "" && root.remaining != "—"
+                                ? root.remaining + " · " + root.status-detail : root.status-detail;
+                            color: Palette.muted;
+                            font-size: 13px;
+                        }
+                    }
+                }
+            }
+
+            Rectangle { vertical-stretch: 1; min-height: 12px; }
+
+            Rectangle {
+                height: 34px;
+                Mdi {
+                    text: Icons.chevron-up;
+                    font-size: 30px;
+                    width: parent.width;
+                    height: 30px;
+                    color: Palette.muted;
+                    horizontal-alignment: center;
+                    // Gentle bob while waiting; still when animations are off.
+                    y: 2px + (Motion.enabled ? 4px * sin(360deg * mod(animation-tick(), 1600ms) / 1600ms) : 0px);
+                }
+            }
+            Label {
+                text: I18n.text(root.pin-required ? "lock_swipe_pin" : "lock_swipe");
+                color: Palette.muted;
+                font-size: 15px;
+                horizontal-alignment: center;
+            }
+        }
+
+        if root.can-stop: HoldButton {
+            x: parent.width - self.width - 16px;
+            y: 16px;
+            icon: Icons.alert-octagon;
+            label: I18n.text("lock_hold_emergency");
+            triggered => { root.emergency(); }
+        }
+    }
+
+    if root.pin-stage: FadeIn {
+        width: root.width;
+        height: root.height;
+        from-y: 12px;
+        HorizontalLayout {
+            padding: 24px;
+            spacing: 32px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 18px;
+                Mdi { text: Icons.lock-outline; font-size: 40px; height: 44px; color: Palette.accent; horizontal-alignment: center; }
+                Label { text: I18n.text("lock_enter_pin"); font-size: 22px; font-weight: 600; horizontal-alignment: center; }
+                PinDots { count: root.pin.character-count; error: root.error != "" && root.pin == ""; }
+                Label {
+                    text: root.error;
+                    color: Palette.error;
+                    horizontal-alignment: center;
+                    height: 20px;
+                }
+            }
+            VerticalLayout {
+                width: min(root.width * 0.48, 340px);
+                spacing: 10px;
+                PinPad {
+                    vertical-stretch: 1;
+                    left-icon: Icons.arrow-left;
+                    left-description: I18n.text("back");
+                    digit(key) => { if root.pin.character-count < 8 { root.pin += key; } }
+                    erase => { root.pin = root.remove-last(root.pin); }
+                    left => { Motion.fade-out(); root.pin-stage = false; root.pin = ""; }
+                }
+                PinKey {
+                    height: 52px;
+                    label: I18n.text("lock_unlock");
+                    background: root.pin.character-count >= 4 ? Palette.accent : Palette.accent.transparentize(80%);
+                    clicked => { if root.pin.character-count >= 4 { root.unlock(root.pin); } }
+                }
+            }
+        }
+    }
+
+    callback remove-last(string) -> string;
+}
+
+// Two-step PIN setup (enter, confirm) for the settings page.
+export component PinDialog inherits Rectangle {
+    callback done(string);
+    callback cancel;
+    callback remove-last(string) -> string;
+    private property <bool> confirming;
+    private property <string> first;
+    private property <string> pin;
+    private property <string> error;
+
+    background: #00000099;
+    TouchArea {}
+
+    Rectangle {
+        width: min(parent.width - 24px, 640px);
+        height: min(parent.height - 24px, 400px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        background: Palette.surface;
+
+        HorizontalLayout {
+            padding: 20px;
+            spacing: 24px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 16px;
+                Label {
+                    text: I18n.text(root.confirming ? "lock_confirm_pin" : "lock_new_pin");
+                    font-size: 21px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+                PinDots { count: root.pin.character-count; error: root.error != "" && root.pin == ""; }
+                Label {
+                    text: root.error != "" ? root.error : I18n.text("lock_pin_hint");
+                    color: root.error != "" ? Palette.error : Palette.muted;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            VerticalLayout {
+                width: min(parent.width * 0.5, 300px);
+                spacing: 10px;
+                PinPad {
+                    vertical-stretch: 1;
+                    left-icon: Icons.close;
+                    left-description: I18n.text("cancel");
+                    digit(key) => { if root.pin.character-count < 8 { root.pin += key; root.error = ""; } }
+                    erase => { root.pin = root.remove-last(root.pin); }
+                    left => { root.cancel(); }
+                }
+                PinKey {
+                    height: 48px;
+                    label: I18n.text(root.confirming ? "save" : "next");
+                    background: root.pin.character-count >= 4 ? Palette.accent : Palette.accent.transparentize(80%);
+                    clicked => {
+                        if root.pin.character-count < 4 {
+                            root.error = I18n.text("lock_pin_too_short");
+                        } else if !root.confirming {
+                            root.first = root.pin;
+                            root.pin = "";
+                            root.confirming = true;
+                        } else if root.pin == root.first {
+                            root.done(root.pin);
+                        } else {
+                            root.error = I18n.text("lock_pin_mismatch");
+                            root.pin = "";
+                            root.first = "";
+                            root.confirming = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

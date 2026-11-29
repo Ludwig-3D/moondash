@@ -6,7 +6,7 @@ mod system;
 use crate::icons;
 use crate::print_files::{self, array};
 use crate::{
-    ColorSwatch, FilamentSensor, HistoryStatus, I18n, Lane, McuResource, Moondash, Motion,
+    ColorSwatch, FilamentSensor, HistoryStatus, I18n, InfoRow, Lane, McuResource, Moondash, Motion,
     Notification, Palette, PrintTool, ResourceMetric, Row, ShortcutOption, TabItem, UpdateDetails,
     UpdateService, WifiEntry, config, input_idle, locale,
     logging::Change,
@@ -533,6 +533,9 @@ impl State {
     }
 
     fn tick(&mut self, ui: &Moondash) {
+        if ui.get_locked() {
+            self.update_lock_screen(ui);
+        }
         // The system tab shows live process stats, so it refreshes even without printer updates.
         if self.page == "debug"
             && (self.dev_dirty || self.dev_tab == "system")
@@ -647,6 +650,137 @@ impl State {
         self.refresh(ui);
         if page == "debug" {
             self.render_dev(ui);
+        }
+    }
+
+    /// Configured lock: "off", "swipe" or "pin". PIN without a stored PIN falls back
+    /// to swipe so nobody gets locked out.
+    fn lock_mode(&self) -> &'static str {
+        match self.config["system"]["lock_mode"].as_str() {
+            Some("off") => "off",
+            Some("pin") if !self.lock_pin().is_empty() => "pin",
+            _ => "swipe",
+        }
+    }
+
+    fn lock_pin(&self) -> String {
+        match &self.config["system"]["lock_pin"] {
+            Value::String(pin) => pin.trim().to_owned(),
+            Value::Number(pin) => pin.to_string(),
+            _ => String::new(),
+        }
+    }
+
+    fn lock(&mut self, ui: &Moondash) {
+        log::info!(target: "moondash::ui", "Locked screen ({})", self.lock_mode());
+        fade_dialog_out(ui);
+        ui.set_keyboard_target("".into());
+        ui.set_lock_pin_required(self.lock_mode() == "pin");
+        ui.set_lock_error("".into());
+        self.update_lock_screen(ui);
+        ui.set_locked(true);
+    }
+
+    fn unlock(&mut self, ui: &Moondash, pin: &str) {
+        if self.lock_mode() == "pin" && pin != self.lock_pin() {
+            log::info!(target: "moondash::ui", "Wrong lock screen PIN");
+            ui.set_lock_error(tr(ui, "lock_wrong_pin").into());
+            ui.set_lock_error_serial(ui.get_lock_error_serial().wrapping_add(1));
+            return;
+        }
+        log::info!(target: "moondash::ui", "Unlocked screen");
+        snapshot_fade(ui);
+        ui.set_lock_error("".into());
+        ui.set_locked(false);
+    }
+
+    /// Rows of the dev page's Display & lock card.
+    fn render_display_card(&self, ui: &Moondash) {
+        let system = &self.config["system"];
+        let lock = match self.lock_mode() {
+            "off" => tr(ui, "lock_off"),
+            "pin" => tr(ui, "lock_pin_option"),
+            _ => tr(ui, "lock_swipe_option"),
+        };
+        let sleep = if system["use_idle_timeout"].as_bool().unwrap_or(true) {
+            format!("{} s", system["idle_timeout"].as_u64().unwrap_or(900))
+        } else {
+            tr(ui, "off").to_owned()
+        };
+        let power = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            "Wayland"
+        } else {
+            tr(ui, "dev_display_unavailable")
+        };
+        let rows = [
+            (tr(ui, "lock_screen"), lock.to_owned()),
+            (tr(ui, "dev_display_sleep"), sleep),
+            (tr(ui, "dev_display_power"), power.to_owned()),
+        ]
+        .map(|(label, value)| InfoRow {
+            label: label.into(),
+            value: value.into(),
+        });
+        set_model(&ui.get_dev_display_rows(), &rows, |model| {
+            ui.set_dev_display_rows(model)
+        });
+    }
+
+    /// Clock, date and printer status shown on the lock screen.
+    fn update_lock_screen(&self, ui: &Moondash) {
+        let german = ui.global::<I18n>().get_german();
+        let now = chrono::Local::now();
+        let time = now.format("%H:%M").to_string();
+        let date = lock_date(&now, german);
+        let state = self.object("print_stats")["state"]
+            .as_str()
+            .unwrap_or_default();
+        let klippy = self.object("webhooks")["state"]
+            .as_str()
+            .unwrap_or_default();
+        let title = if !self.online {
+            tr(ui, "moonraker_is_disconnected")
+        } else if klippy != "ready" {
+            tr(ui, "klipper_is_not_ready")
+        } else {
+            match state {
+                "complete" => tr(ui, "lock_state_complete"),
+                "paused" => tr(ui, "lock_state_paused"),
+                _ => tr(ui, "lock_state_ready"),
+            }
+        };
+        let heater = |key: &str, label: &str| {
+            let data = self.object(key);
+            let current = number(&data["temperature"])?;
+            let target = number(&data["target"]).unwrap_or_default();
+            Some(if target > 0. {
+                format!("{label} {current:.0}/{target:.0}°C")
+            } else {
+                format!("{label} {current:.0}°C")
+            })
+        };
+        let mut detail = [
+            heater("extruder", tr(ui, "lock_nozzle")),
+            heater("heater_bed", tr(ui, "lock_bed")),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+        if state == "paused" {
+            detail.insert(0, tr(ui, "lock_state_paused").to_owned());
+        }
+        let detail = detail.join(" · ");
+        if ui.get_lock_time() != time.as_str() {
+            ui.set_lock_time(time.into());
+        }
+        if ui.get_lock_date() != date.as_str() {
+            ui.set_lock_date(date.into());
+        }
+        if ui.get_lock_status_title() != title {
+            ui.set_lock_status_title(title.into());
+        }
+        if ui.get_lock_status_detail() != detail.as_str() {
+            ui.set_lock_status_detail(detail.into());
         }
     }
 
@@ -2952,6 +3086,17 @@ impl State {
                     animations.button = tr(ui, "off").into();
                 }
                 rows.push(animations);
+                let lock_mode = self.lock_mode();
+                rows.push(row(tr(ui, "lock_screen"), "", "config-lock", lock_mode, ""));
+                if lock_mode == "pin" {
+                    rows.push(row(
+                        tr(ui, "lock_pin"),
+                        "••••",
+                        "config-pin",
+                        "",
+                        tr(ui, "edit"),
+                    ));
+                }
                 let mut idle = row(
                     tr(ui, "display_idle_timeout"),
                     "",
@@ -3938,6 +4083,33 @@ impl State {
                     Some((running, false)) if running == wanted => {}
                     _ => renderer::request_restart(),
                 }
+            }
+            "unlock" => self.unlock(ui, argument),
+            // Dev page: show the lock screen without waiting for the display to sleep.
+            "dev-lock" => self.lock(ui),
+            "config-lock" if matches!(argument, "off" | "swipe" | "pin") => {
+                if argument == "pin" && self.lock_pin().is_empty() {
+                    // Choose the PIN first; the mode switches once it is saved.
+                    ui.set_pin_dialog(true);
+                } else {
+                    self.change_setting(ui, "system.lock_mode", argument);
+                }
+            }
+            "config-pin" => ui.set_pin_dialog(true),
+            "lock-pin-set"
+                if (4..=8).contains(&argument.len())
+                    && argument.bytes().all(|byte| byte.is_ascii_digit()) =>
+            {
+                if let Err(error) = self
+                    .save_setting(ui, "system.lock_pin", argument)
+                    .and_then(|()| self.save_setting(ui, "system.lock_mode", "pin"))
+                {
+                    ui.set_message(error.into());
+                    return;
+                }
+                fade_dialog_out(ui);
+                ui.set_pin_dialog(false);
+                self.render_rows(ui);
             }
             "config-timeout" if matches!(argument, "60" | "300" | "900" | "1800" | "3600") => {
                 self.change_setting(ui, "system.idle_timeout", argument);
@@ -5114,6 +5286,10 @@ impl State {
             Background::Reply(tag, result) => self.reply(ui, &tag, result),
             Background::Sleeping(sleeping) => {
                 log::info!(target: "moondash::display", "sleeping={sleeping}");
+                // Lock while the display is off, so it wakes up on the lock screen.
+                if sleeping && self.lock_mode() != "off" && !ui.get_locked() {
+                    self.lock(ui);
+                }
                 ui.set_sleeping(sleeping);
             }
             Background::Image(tag, result) => {
@@ -5593,6 +5769,43 @@ fn snapshot_fade(ui: &Moondash) {
         }
         Err(error) => log::debug!(target: "moondash::ui", "no dialog fade snapshot: {error}"),
     }
+}
+
+/// Long date for the lock screen, e.g. "Sunday, November 29" / "Sonntag, 29. November".
+fn lock_date(now: &chrono::DateTime<chrono::Local>, german: bool) -> String {
+    use chrono::Datelike;
+    if !german {
+        return now.format("%A, %B %-d").to_string();
+    }
+    const DAYS: [&str; 7] = [
+        "Montag",
+        "Dienstag",
+        "Mittwoch",
+        "Donnerstag",
+        "Freitag",
+        "Samstag",
+        "Sonntag",
+    ];
+    const MONTHS: [&str; 12] = [
+        "Januar",
+        "Februar",
+        "März",
+        "April",
+        "Mai",
+        "Juni",
+        "Juli",
+        "August",
+        "September",
+        "Oktober",
+        "November",
+        "Dezember",
+    ];
+    format!(
+        "{}, {}. {}",
+        DAYS[now.weekday().num_days_from_monday() as usize],
+        now.day(),
+        MONTHS[now.month0() as usize]
+    )
 }
 
 /// Order of the rail pages and of each page's tabs, used for slide directions.

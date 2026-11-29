@@ -162,6 +162,9 @@ impl State {
     pub(super) fn render_dev(&mut self, ui: &Moondash) {
         self.dev_dirty = false;
         self.dev_rendered_at = Instant::now();
+        if self.dev_tab == "system" {
+            self.render_display_card(ui);
+        }
         let value = self.dev_current(ui);
         if value == self.dev_shown && !self.dev_tree_changed {
             return;

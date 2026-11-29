@@ -126,6 +126,8 @@ pub(super) fn setting_name(path: &str) -> &str {
         "system.display_profile" => "Display profile",
         "system.use_idle_timeout" => "Display idle timeout",
         "system.idle_timeout" => "Idle timeout duration",
+        "system.lock_mode" => "Lock screen",
+        "system.lock_pin" => "Lock screen PIN",
         "system.renderer" => "Renderer",
         "websocket.ip" => "Moonraker address",
         _ => "Setting",
@@ -145,6 +147,14 @@ pub(super) fn setting_value(path: &str, config: &serde_json::Value) -> Option<St
             Some("de") => "German".into(),
             _ => "System default".into(),
         },
+        "system.lock_mode" => value.as_str().unwrap_or("swipe").into(),
+        // Never write the PIN itself to the activity log.
+        "system.lock_pin" => if value.is_null() || value == "" {
+            "not set"
+        } else {
+            "set"
+        }
+        .into(),
         "system.renderer" => crate::renderer::Renderer::from_setting(config)
             .setting_name()
             .into(),

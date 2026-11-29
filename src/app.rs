@@ -5146,6 +5146,10 @@ impl State {
             "file-printed" => {
                 fade_dialog_out(ui);
                 ui.set_dialog_mode("".into());
+                // Follow the new print on the dashboard.
+                if self.page != "home" {
+                    self.navigate(ui, "home", "");
+                }
             }
             "file-queued" => {
                 fade_dialog_out(ui);

@@ -414,6 +414,7 @@ export component WifiDialogs inherits Rectangle {
             if root.error != "": Label { height: 26px; text: root.error; color: Palette.error; wrap: word-wrap; }
             HorizontalLayout {
                 alignment: end;
+                padding-right: -8px;
                 spacing: 8px;
                 height: 36px;
                 Tile {

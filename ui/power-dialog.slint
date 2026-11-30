@@ -5,7 +5,6 @@ import { BusyCircle, Label, Mdi, Palette, Tile } from "widgets.slint";
 struct PowerOption {
     action: string,
     label: string,
-    question: string,
     icon: string,
     tone: color,
     tinted: bool,
@@ -14,10 +13,12 @@ struct PowerOption {
 component PowerTile inherits Rectangle {
     in property <PowerOption> option;
     in property <bool> enabled;
+    in property <bool> busy;
     callback selected();
 
     border-radius: 8px;
-    background: !root.enabled ? Palette.raised
+    background: root.busy ? root.option.tone.transparentize(70%)
+        : !root.enabled ? Palette.raised
         : root.option.tinted
             ? root.option.tone.transparentize(touch.pressed ? 70% : touch.has-hover ? 77% : 83%)
             : touch.pressed ? Palette.divider : touch.has-hover ? Palette.raised.brighter(10%) : Palette.raised;
@@ -29,11 +30,16 @@ component PowerTile inherits Rectangle {
         padding: 6px;
         spacing: 9px;
         alignment: center;
-        Mdi {
+        if !root.busy: Mdi {
             height: 30px;
             font-size: 28px;
             text: root.option.icon;
             color: root.enabled ? root.option.tone : Palette.muted;
+        }
+        if root.busy: HorizontalLayout {
+            height: 30px;
+            alignment: center;
+            BusyCircle { width: 26px; height: 26px; }
         }
         Label {
             height: 31px;
@@ -59,20 +65,14 @@ export component PowerDialog inherits Rectangle {
     in property <string> selection;
     in property <string> error;
     callback select(string);
-    callback confirm();
-    callback back();
     callback close();
 
     private property <[PowerOption]> options: [
-        { action: "shutdown", label: I18n.text("shut_down"), question: I18n.text("shut_down_host_question"), icon: Icons.power, tone: Palette.error, tinted: true },
-        { action: "reboot", label: I18n.text("reboot"), question: I18n.text("reboot_host_question"), icon: Icons.restart, tone: Palette.warning, tinted: true },
-        { action: "restart-klipper", label: I18n.text("restart_klipper"), question: I18n.text("restart_klipper_question"), icon: Icons.refresh, tone: Palette.ink, tinted: false },
-        { action: "restart-firmware", label: I18n.text("restart_firmware"), question: I18n.text("restart_firmware_question"), icon: Icons.chip, tone: Palette.info, tinted: true },
+        { action: "shutdown", label: I18n.text("shut_down"), icon: Icons.power, tone: Palette.error, tinted: true },
+        { action: "reboot", label: I18n.text("reboot"), icon: Icons.restart, tone: Palette.warning, tinted: true },
+        { action: "restart-klipper", label: I18n.text("restart_klipper"), icon: Icons.refresh, tone: Palette.ink, tinted: false },
+        { action: "restart-firmware", label: I18n.text("restart_firmware"), icon: Icons.chip, tone: Palette.info, tinted: true },
     ];
-    private property <bool> confirming: root.selection != "";
-    private property <PowerOption> selected: root.selection == "shutdown" ? root.options[0]
-        : root.selection == "reboot" ? root.options[1]
-        : root.selection == "restart-klipper" ? root.options[2] : root.options[3];
     private property <bool> available: root.online && !root.printing && !root.busy;
     private property <string> status: root.error != "" ? root.error
         : !root.online ? I18n.text("moonraker_is_disconnected")
@@ -82,7 +82,7 @@ export component PowerDialog inherits Rectangle {
     TouchArea {}
 
     card := Rectangle {
-        width: min(root.width - 28px, root.confirming ? 520px : 760px);
+        width: min(root.width - 28px, 760px);
         height: min(root.height - 24px, content.preferred-height);
         background: Palette.surface;
         border-radius: 9px;
@@ -94,15 +94,15 @@ export component PowerDialog inherits Rectangle {
 
         content := VerticalLayout {
             padding: 16px;
+            padding-bottom: 8px;
             spacing: 12px;
             Label {
-                text: root.confirming ? root.selected.question : I18n.text("power_options");
+                text: I18n.text("power_options");
                 font-size: 21px;
                 font-weight: 600;
-                height: root.confirming ? 54px : 28px;
-                wrap: word-wrap;
+                height: 28px;
             }
-            if !root.confirming: Rectangle {
+            Rectangle {
                 height: card.rows * card.tile-height + (card.rows - 1) * 12px;
                 for option[index] in root.options: PowerTile {
                     x: mod(index, card.columns) * (card.tile-width + 12px);
@@ -111,6 +111,7 @@ export component PowerDialog inherits Rectangle {
                     height: card.tile-height;
                     option: option;
                     enabled: root.available;
+                    busy: root.busy && root.selection == option.action;
                     selected => { root.select(option.action); }
                 }
             }
@@ -121,24 +122,16 @@ export component PowerDialog inherits Rectangle {
                 wrap: word-wrap;
             }
             HorizontalLayout {
-                height: 44px;
+                height: 36px;
+                padding-right: -8px;
                 spacing: 8px;
                 alignment: end;
                 Tile {
-                    width: 100px;
-                    label: root.confirming ? I18n.text("back") : I18n.text("close");
+                    width: I18n.german ? 99px : 78px;
+                    label: I18n.text("close");
                     fill: transparent;
                     enabled: !root.busy;
-                    clicked => { if root.confirming { root.back(); } else { root.close(); } }
-                }
-                if root.confirming: Tile {
-                    width: I18n.german ? 180px : 156px;
-                    label: root.busy ? "" : root.selected.label;
-                    fill: root.selected.tinted ? root.selected.tone.transparentize(83%) : Palette.raised;
-                    ink: root.selected.tone;
-                    enabled: root.available;
-                    clicked => { root.confirm(); }
-                    if root.busy: BusyCircle { width: 23px; height: 23px; }
+                    clicked => { root.close(); }
                 }
             }
         }

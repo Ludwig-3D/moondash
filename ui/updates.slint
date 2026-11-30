@@ -377,9 +377,9 @@ export component UpdateDetailsDialog inherits Rectangle {
             background: Palette.divider;
         }
         Tile {
-            x: card.width - self.width - 18px;
-            y: card.height - self.height - 9px;
-            width: 114px; height: 36px;
+            x: card.width - self.width - 8px;
+            y: card.height - self.height - 8px;
+            width: I18n.german ? 99px : 78px; height: 36px;
             label: I18n.text("close");
             fill: Palette.accent.transparentize(86%);
             ink: Palette.accent;
@@ -409,6 +409,7 @@ export component UpdateProgressDialog inherits Rectangle {
         VerticalLayout {
             spacing: 10px;
             padding: 16px;
+            padding-bottom: 8px;
             HorizontalLayout {
                 height: 32px;
                 spacing: 8px;
@@ -457,6 +458,7 @@ export component UpdateProgressDialog inherits Rectangle {
             if root.error != "": Label { text: root.error; color: Palette.error; wrap: word-wrap; }
             HorizontalLayout {
                 height: 36px;
+                padding-right: -8px;
                 alignment: end;
                 spacing: 8px;
                 if root.restart: Tile {

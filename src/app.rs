@@ -3551,6 +3551,9 @@ impl State {
         ui.set_folder_picker(false);
         ui.set_print_lane_picker(false);
         ui.set_dialog_icon("".into());
+        let (label, danger) = confirm_button(action);
+        ui.set_dialog_confirm_label(tr(ui, label).into());
+        ui.set_dialog_danger(danger);
         ui.set_dialog_unit("".into());
         ui.set_dialog_current("".into());
         ui.set_dialog_limit("".into());
@@ -3928,17 +3931,14 @@ impl State {
                 ui.set_power_error("".into());
                 self.dialog(ui, tr(ui, "power_options"), "", "power", "", "");
             }
-            "power-back" if ui.get_dialog_mode() == "power" && !ui.get_power_busy() => {
-                ui.set_power_selection("".into());
-                ui.set_power_error("".into());
-            }
-            "power-confirm" if ui.get_dialog_mode() == "power" => self.confirm_power(ui),
             "shutdown" | "reboot" | "restart-klipper" | "restart-firmware"
                 if ui.get_dialog_mode() == "power" =>
             {
+                // Opening the power menu and picking a tile is deliberate enough; run it.
                 if self.online && !ui.get_update_print_blocked() && !ui.get_power_busy() {
                     ui.set_power_error("".into());
                     ui.set_power_selection(action.into());
+                    self.confirm_power(ui);
                 }
             }
             "clear-message" => self.script(ui, "M117"),
@@ -5866,6 +5866,31 @@ fn snapshot_fade(ui: &Moondash) {
             ui.set_dialog_fade_serial(ui.get_dialog_fade_serial().wrapping_add(1));
         }
         Err(error) => log::debug!(target: "moondash::ui", "no dialog fade snapshot: {error}"),
+    }
+}
+
+/// Label key of a confirmation's primary button, and whether the action is destructive.
+fn confirm_button(action: &str) -> (&'static str, bool) {
+    match action {
+        "cancel" => ("stop", true),
+        action if action.starts_with("queue-remove:") => ("remove", true),
+        "queue-start" => ("start", false),
+        "disable-motors" => ("disable", false),
+        "macro" => ("run", false),
+        "afc-load" => ("load", false),
+        "afc-unload" => ("unload", false),
+        "exclude" => ("skip", true),
+        "mesh-calibrate" => ("calibrate", false),
+        "mesh-clear" => ("clear", true),
+        "mesh-remove" => ("remove", true),
+        "save-printer" => ("save", false),
+        "restart-klipper" => ("restart_klipper", false),
+        "restart-firmware" => ("restart_firmware", false),
+        "restart-service" => ("restart", false),
+        "reboot" => ("reboot", true),
+        "shutdown" => ("shut_down", true),
+        "update" | "update-all" => ("update", false),
+        _ => ("ok_uppercase", false),
     }
 }
 

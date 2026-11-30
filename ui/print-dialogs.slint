@@ -2,6 +2,7 @@ import { I18n } from "i18n.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Icons } from "icons.slint";
 import { Label, Mdi, Palette, Row, Tile } from "widgets.slint";
+import { Toggle } from "settings.slint";
 
 component Meta inherits HorizontalLayout {
     in property <string> icon;
@@ -150,15 +151,14 @@ export component PrintDialog inherits Rectangle {
                     padding-left: 4px;
                     padding-right: 8px;
                     Label { text: I18n.text("timelapse"); font-weight: 600; horizontal-stretch: 1; }
-                    Rectangle {
-                        width: 44px; height: 24px; border-radius: 12px;
-                        background: root.timelapse-enabled ? Palette.accent.transparentize(58%) : Palette.ink.transparentize(82%);
-                        Rectangle {
-                            width: 16px; height: 16px; border-radius: 8px;
-                            x: root.timelapse-enabled ? parent.width - self.width - 4px : 4px;
-                            background: root.timelapse-enabled ? Palette.accent : Palette.muted;
-                        }
-                        TouchArea { enabled: !root.busy; clicked => { root.action("print-timelapse", ""); } }
+                    // Same switch as on the settings page, centered on the label.
+                    Toggle {
+                        cross-axis-self-alignment: center;
+                        description: I18n.text("timelapse");
+                        checked: root.timelapse-enabled;
+                        enabled: !root.busy;
+                        busy: root.busy;
+                        toggled => { root.action("print-timelapse", ""); }
                     }
                 }
 
@@ -237,9 +237,8 @@ export component PrintDialog inherits Rectangle {
                 }
 
                 HorizontalLayout {
-                    height: 40px;
-                    padding-top: 4px;
-                    spacing: 10px;
+                    height: 36px;
+                    spacing: 8px;
                     alignment: end;
 
                     if root.mode == "print" && !root.printing: Tile {
@@ -307,6 +306,7 @@ export component FolderPicker inherits Rectangle {
 
         VerticalLayout {
             padding: 15px;
+            padding-bottom: 8px;
             spacing: 9px;
             HorizontalLayout {
                 height: 28px;
@@ -344,8 +344,9 @@ export component FolderPicker inherits Rectangle {
             }
             if root.error != "": Label { text: root.error; color: Palette.error; }
             HorizontalLayout {
-                height: 44px;
-                spacing: 7px;
+                height: 36px;
+                padding-right: -7px;
+                spacing: 8px;
                 if root.creating: Tile {
                     icon: Icons.folder-plus-outline;
                     label: root.folder-name == "" ? I18n.text("folder_name") : root.folder-name;

@@ -275,6 +275,9 @@ export component Moondash inherits Window {
     in property <string> dialog-title;
     in property <string> dialog-detail;
     in property <string> dialog-mode;
+    // Primary button of the generic dialog: named after the action, red when destructive.
+    in property <string> dialog-confirm-label;
+    in property <bool> dialog-danger;
     in property <string> power-selection;
     in property <string> power-error;
     in property <bool> power-busy;
@@ -702,8 +705,6 @@ export component Moondash inherits Window {
             selection: root.power-selection;
             error: root.power-error;
             select(action) => { root.action(action, ""); }
-            confirm => { root.action("power-confirm", ""); }
-            back => { root.action("power-back", ""); }
             close => { root.dialog-close(); }
         }
     }
@@ -764,12 +765,15 @@ export component Moondash inherits Window {
                 TouchArea {}
                 VerticalLayout {
                     padding: 14px;
+                    padding-bottom: 8px;
                     spacing: 8px;
                     Label { text: I18n.text("select_lane"); font-size: 19px; font-weight: 600; }
                     RowList { rows: root.dialog-options; vertical-stretch: 1; action(name, argument) => { root.action(name, argument); } }
                     HorizontalLayout {
+                        height: 36px;
+                        padding-right: -6px;
                         alignment: end;
-                        Tile { label: I18n.text("cancel"); min-width: 90px; fill: transparent; clicked => { root.action("close-print-lanes", ""); } }
+                        Tile { label: I18n.text("cancel"); min-width: I18n.german ? 99px : 78px; fill: transparent; clicked => { root.action("close-print-lanes", ""); } }
                     }
                 }
             }
@@ -857,6 +861,7 @@ export component Moondash inherits Window {
 
                 VerticalLayout {
                     padding: 16px;
+                    padding-bottom: 8px;
                     spacing: 9px;
                     HorizontalLayout {
                         spacing: 9px;
@@ -937,17 +942,31 @@ export component Moondash inherits Window {
                     }
 
                     HorizontalLayout {
-                        spacing: 7px;
+                        height: 36px;
+                        padding-right: -8px;
+                        spacing: 8px;
                         Label { text: root.dialog-detail; color: Palette.muted; font-size: 13px; horizontal-stretch: 1; }
                         if root.dialog-unit == " mm": Tile {
+                            width: 64px;
                             label: ".";
                             clicked => {
                                 if root.first-number-key { root.dialog-value = "0."; root.first-number-key = false; }
                                 else if root.dialog-value.is-float() { root.dialog-value += "."; }
                             }
                         }
-                        Tile { label: I18n.text("cancel"); fill: transparent; clicked => { root.dialog-close(); } }
-                        Tile { label: I18n.text("set"); active: true; clicked => { root.dialog-submit(root.dialog-value == "" ? "0" : root.dialog-value, false); } }
+                        Tile {
+                            width: I18n.german ? 99px : 78px;
+                            label: I18n.text("cancel");
+                            fill: transparent;
+                            clicked => { root.dialog-close(); }
+                        }
+                        Tile {
+                            width: I18n.german ? 82px : 64px;
+                            label: I18n.text("set");
+                            fill: Palette.accent.transparentize(86%);
+                            ink: Palette.accent;
+                            clicked => { root.dialog-submit(root.dialog-value == "" ? "0" : root.dialog-value, false); }
+                        }
                     }
                 }
             }
@@ -960,18 +979,43 @@ export component Moondash inherits Window {
             background: #00000099;
             TouchArea {}
             Rectangle {
-                width: min(parent.width - 22px, 520px);
-                height: min(parent.height - 18px, dialog-layout.preferred-height + 4px);
+                width: min(parent.width - 48px, 460px);
+                height: min(parent.height - 32px, max(150px, dialog-layout.preferred-height));
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 border-radius: 8px;
                 background: Palette.surface;
 
+                // Matches the power menu: even padding, 20px title, compact tinted buttons
+                // at the bottom right, and a minimum height so short questions don't end
+                // up as a thin strip.
                 dialog-layout := VerticalLayout {
-                    padding: 10px;
-                    spacing: 6px;
-                    Label { text: root.dialog-title; font-size: 19px; font-weight: 700; }
-                    if root.dialog-detail != "": Text { text: root.dialog-detail; color: Palette.muted; wrap: word-wrap; }
+                    width: parent.width;
+                    height: parent.height;
+                    padding: 20px;
+                    padding-bottom: 8px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        if root.dialog-icon != "": Mdi {
+                            text: root.dialog-icon;
+                            width: 26px;
+                            font-size: 24px;
+                        }
+                        Label {
+                            horizontal-stretch: 1;
+                            text: root.dialog-title;
+                            font-size: 20px;
+                            font-weight: 500;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if root.dialog-detail != "": Text {
+                        text: root.dialog-detail;
+                        color: Palette.muted;
+                        font-size: 14px;
+                        wrap: word-wrap;
+                    }
                     if root.dialog-image.width > 0: Image { source: root.dialog-image; image-fit: contain; height: 100px; }
                     if root.dialog-mode == "menu": VerticalLayout {
                         spacing: 6px;
@@ -998,10 +1042,27 @@ export component Moondash inherits Window {
                         }
                         TouchArea { clicked => { root.keyboard-target = "dialog"; } }
                     }
+                    Rectangle { vertical-stretch: 1; min-height: 8px; }
                     HorizontalLayout {
-                        spacing: 6px;
-                        Tile { label: I18n.text("back"); clicked => { root.dialog-close(); } }
-                        if root.dialog-mode != "info" && root.dialog-mode != "menu": Tile { label: I18n.text("ok_uppercase"); active: true; clicked => { root.dialog-submit(root.dialog-value, false); } }
+                        height: 36px;
+                        padding-right: -12px;
+                        spacing: 8px;
+                        alignment: end;
+                        Tile {
+                            min-width: I18n.german ? 99px : 78px;
+                            height: 36px;
+                            label: I18n.text(root.dialog-mode == "info" || root.dialog-mode == "menu" ? "close" : "cancel");
+                            fill: transparent;
+                            clicked => { root.dialog-close(); }
+                        }
+                        if root.dialog-mode != "info" && root.dialog-mode != "menu": Tile {
+                            min-width: 68px;
+                            height: 36px;
+                            label: root.dialog-confirm-label;
+                            fill: (root.dialog-danger ? Palette.error : Palette.accent).transparentize(86%);
+                            ink: root.dialog-danger ? Palette.error : Palette.accent;
+                            clicked => { root.dialog-submit(root.dialog-value, false); }
+                        }
                     }
                 }
             }

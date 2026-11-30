@@ -102,8 +102,8 @@ component AccelerationEditor inherits Rectangle {
         }
 
         HorizontalLayout {
-            x: 8px; y: card.height - (root.compact ? 39px : 52px);
-            width: card.width - 16px; height: root.compact ? 35px : 52px;
+            x: 8px; y: card.height - self.height - 8px;
+            width: card.width - 16px; height: 36px;
             spacing: 8px;
             alignment: end;
 

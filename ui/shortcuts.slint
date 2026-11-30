@@ -250,6 +250,7 @@ export component ShortcutEditor inherits Rectangle {
 
         VerticalLayout {
             padding: 16px;
+            padding-bottom: 8px;
             spacing: 8px;
             Label { text: I18n.text("shortcut_editor_title"); font-size: 23px; height: 36px; }
             ScrollView {
@@ -319,6 +320,7 @@ export component ShortcutEditor inherits Rectangle {
             if root.error != "": Label { text: root.error; color: Palette.error; height: 24px; wrap: word-wrap; }
             HorizontalLayout {
                 height: 36px;
+                padding-right: -8px;
                 alignment: end;
                 spacing: 8px;
                 Tile {
@@ -356,6 +358,7 @@ export component ShortcutEditor inherits Rectangle {
                 TouchArea {}
                 VerticalLayout {
                     padding: 10px;
+                    padding-bottom: 8px;
                     spacing: 6px;
                     Label { text: root.picker-title; font-size: 18px; height: 30px; }
                     if root.picker != "icon": LineEdit {
@@ -391,6 +394,7 @@ export component ShortcutEditor inherits Rectangle {
                     }
                     HorizontalLayout {
                         height: 36px;
+                        padding-right: -2px;
                         alignment: end;
                         spacing: 8px;
                         Tile {

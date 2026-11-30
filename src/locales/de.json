@@ -210,6 +210,8 @@
   "moonraker_disconnected": "Verbindung zu Moonraker unterbrochen",
   "moonraker_is_disconnected": "Moonraker ist nicht verbunden",
   "moonraker_ip": "Moonraker-IP",
+  "moonraker_not_responding": "Moonraker unter {address} antwortet nicht. Neuer Versuch…",
+  "moonraker_not_running": "Moonraker unter {address} läuft noch nicht. Neuer Versuch…",
   "moonraker_request_queue_is_busy": "Die Moonraker-Warteschlange ist ausgelastet",
   "move": "Verschieben",
   "move_file": "Datei verschieben",

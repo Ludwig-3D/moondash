@@ -1245,7 +1245,7 @@ impl State {
                 self.refresh(ui);
             }
             Event::Disconnected(reason) => {
-                ui.set_connection(reason.into());
+                ui.set_connection(connection_reason(ui, &self.endpoint.borrow(), &reason).into());
                 if ui.get_power_busy() {
                     ui.set_power_busy(false);
                     ui.set_power_error(tr(ui, "power_connection_closed").into());
@@ -5867,6 +5867,20 @@ fn snapshot_fade(ui: &Moondash) {
         }
         Err(error) => log::debug!(target: "moondash::ui", "no dialog fade snapshot: {error}"),
     }
+}
+
+/// Readable text for a failed Moonraker connection; raw socket errors such as
+/// "IO error: Connection refused (os error 111)" mostly mean it isn't up yet.
+fn connection_reason(ui: &Moondash, address: &str, reason: &str) -> String {
+    let lower = reason.to_ascii_lowercase();
+    let key = if lower.contains("connection refused") {
+        "moonraker_not_running"
+    } else if lower.contains("timed out") || lower.contains("stopped responding") {
+        "moonraker_not_responding"
+    } else {
+        return reason.to_owned();
+    };
+    tr(ui, key).replace("{address}", address)
 }
 
 /// Fake print for trying the print UI without the printer: a 10-minute, 20-layer job

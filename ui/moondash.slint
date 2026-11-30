@@ -344,8 +344,11 @@ export component Moondash inherits Window {
     private property <bool> starting: root.klipper-starting
         || (!root.connected-once && !root.initial-connection-timed-out);
 
+    // Moonraker often starts after Moondash on boot: keep the startup screen while
+    // waiting, and only fall back to the normal UI (to fix a wrong address) after a
+    // minute.
     Timer {
-        interval: 8s;
+        interval: 60s;
         running: !root.connected-once && !root.initial-connection-timed-out && root.connection != "";
         triggered => { root.initial-connection-timed-out = true; }
     }

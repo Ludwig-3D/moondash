@@ -156,6 +156,9 @@ pub async fn run(
     output: mpsc::Sender<Event>,
 ) {
     let mut last_failure = None::<(String, Instant)>;
+    // Until the first connection Moonraker is usually still starting (boot), so
+    // retry quickly to connect as soon as it listens.
+    let mut connected_once = false;
     loop {
         let host = endpoint_rx.borrow_and_update().clone();
         let mut failure = String::new();
@@ -181,6 +184,7 @@ pub async fn run(
                 error.to_string()
             })?;
             last_failure = None;
+            connected_once = true;
             session(
                 socket,
                 &mut calls,
@@ -219,7 +223,7 @@ pub async fn run(
             return;
         }
 
-        let retry = time::sleep(Duration::from_secs(3));
+        let retry = time::sleep(Duration::from_secs(if connected_once { 3 } else { 1 }));
         tokio::pin!(retry);
         loop {
             tokio::select! {

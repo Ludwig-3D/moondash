@@ -210,6 +210,8 @@
   "moonraker_disconnected": "Moonraker disconnected",
   "moonraker_is_disconnected": "Moonraker is disconnected",
   "moonraker_ip": "Moonraker IP",
+  "moonraker_not_responding": "Moonraker at {address} isn't responding. Retrying…",
+  "moonraker_not_running": "Moonraker at {address} isn't running yet. Retrying…",
   "moonraker_request_queue_is_busy": "Moonraker request queue is busy",
   "move": "Move",
   "move_file": "Move file",

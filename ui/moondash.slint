@@ -100,8 +100,8 @@ export component Moondash inherits Window {
     in property <string> lock-date;
     in property <string> lock-status-title;
     in property <string> lock-status-detail;
-    in property <bool> lock-pin-required;
-    in property <string> lock-error;
+    in property <int> lock-pin-length;
+    in property <string> lock-retry;
     in property <int> lock-error-serial;
     in-out property <bool> pin-dialog;
     in property <bool> debug;
@@ -1164,8 +1164,8 @@ export component Moondash inherits Window {
         print-name: root.print-name;
         remaining: root.remaining;
         preview: root.preview;
-        pin-required: root.lock-pin-required;
-        error: root.lock-error;
+        pin-length: root.lock-pin-length;
+        retry: root.lock-retry;
         error-serial: root.lock-error-serial;
         can-stop: root.printing || root.paused;
         remove-last(value) => { return root.remove-acceleration-digit(value); }

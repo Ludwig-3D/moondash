@@ -1,5 +1,6 @@
 mod activity;
 mod dev;
+mod pin_retry;
 mod stats;
 mod system;
 
@@ -123,6 +124,7 @@ struct State {
     resource_history_unavailable: bool,
     resource_history_stale: bool,
     dialog: Dialog,
+    pin_retry: pin_retry::PinRetry,
     shortcut_editing: Option<String>,
     edited_speed_percent: Option<i32>,
     initial_speed_acceleration: Option<f64>,
@@ -225,6 +227,7 @@ pub fn start(
         resource_history_unavailable: false,
         resource_history_stale: false,
         dialog: Dialog::default(),
+        pin_retry: pin_retry::PinRetry::default(),
         shortcut_editing: None,
         edited_speed_percent: None,
         initial_speed_acceleration: None,
@@ -674,21 +677,34 @@ impl State {
         }
     }
 
-    /// Configured lock: "off", "swipe" or "pin". PIN without a stored PIN falls back
-    /// to swipe so nobody gets locked out.
+    /// Configured lock: "off", "swipe" or "pin". Unusable stored PINs fall back to swipe.
     fn lock_mode(&self) -> &'static str {
         match self.config["system"]["lock_mode"].as_str() {
             Some("off") => "off",
-            Some("pin") if !self.lock_pin().is_empty() => "pin",
+            Some("pin") if self.lock_pin().is_some() => "pin",
             _ => "swipe",
         }
     }
 
-    fn lock_pin(&self) -> String {
-        match &self.config["system"]["lock_pin"] {
+    fn lock_pin(&self) -> Option<String> {
+        let pin = match &self.config["system"]["lock_pin"] {
             Value::String(pin) => pin.trim().to_owned(),
             Value::Number(pin) => pin.to_string(),
-            _ => String::new(),
+            _ => return None,
+        };
+        ((4..=8).contains(&pin.len()) && pin.bytes().all(|byte| byte.is_ascii_digit()))
+            .then_some(pin)
+    }
+
+    fn update_pin_retry(&self, ui: &Moondash) {
+        let seconds = self.pin_retry.remaining_seconds(Instant::now());
+        let retry = if seconds == 0 {
+            String::new()
+        } else {
+            tr(ui, "lock_retry_in").replace("{time}", &pin_retry::countdown(seconds))
+        };
+        if ui.get_lock_retry() != retry.as_str() {
+            ui.set_lock_retry(retry.into());
         }
     }
 
@@ -696,22 +712,34 @@ impl State {
         log::info!(target: "moondash::ui", "Locked screen ({})", self.lock_mode());
         fade_dialog_out(ui);
         ui.set_keyboard_target("".into());
-        ui.set_lock_pin_required(self.lock_mode() == "pin");
-        ui.set_lock_error("".into());
         self.update_lock_screen(ui);
         ui.set_locked(true);
     }
 
     fn unlock(&mut self, ui: &Moondash, pin: &str) {
-        if self.lock_mode() == "pin" && pin != self.lock_pin() {
-            log::info!(target: "moondash::ui", "Wrong lock screen PIN");
-            ui.set_lock_error(tr(ui, "lock_wrong_pin").into());
-            ui.set_lock_error_serial(ui.get_lock_error_serial().wrapping_add(1));
+        if !ui.get_locked() {
             return;
+        }
+        if let Some(expected) = self
+            .lock_pin()
+            .filter(|_| self.config["system"]["lock_mode"] == "pin")
+        {
+            let now = Instant::now();
+            if self.pin_retry.remaining_seconds(now) != 0 {
+                return;
+            }
+            if pin != expected {
+                self.pin_retry.fail(now);
+                self.update_pin_retry(ui);
+                ui.set_lock_error_serial(ui.get_lock_error_serial().wrapping_add(1));
+                log::info!(target: "moondash::ui", "Wrong lock screen PIN. Retrying in {}s", self.pin_retry.remaining_seconds(now));
+                return;
+            }
         }
         log::info!(target: "moondash::ui", "Unlocked screen");
         snapshot_fade(ui);
-        ui.set_lock_error("".into());
+        self.pin_retry = pin_retry::PinRetry::default();
+        self.update_pin_retry(ui);
         ui.set_locked(false);
     }
 
@@ -759,6 +787,13 @@ impl State {
 
     /// Clock, date and printer status shown on the lock screen.
     fn update_lock_screen(&self, ui: &Moondash) {
+        let pin_length = if self.config["system"]["lock_mode"] == "pin" {
+            self.lock_pin().map_or(0, |pin| pin.len() as i32)
+        } else {
+            0
+        };
+        ui.set_lock_pin_length(pin_length);
+        self.update_pin_retry(ui);
         let german = ui.global::<I18n>().get_german();
         let now = chrono::Local::now();
         let time = now.format("%H:%M").to_string();
@@ -4147,7 +4182,7 @@ impl State {
                 }
             }
             "config-lock" if matches!(argument, "off" | "swipe" | "pin") => {
-                if argument == "pin" && self.lock_pin().is_empty() {
+                if argument == "pin" && self.lock_pin().is_none() {
                     // Choose the PIN first; the mode switches once it is saved.
                     ui.set_pin_dialog(true);
                 } else {

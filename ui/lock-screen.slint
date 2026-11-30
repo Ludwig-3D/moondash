@@ -7,23 +7,26 @@ component PinKey inherits Rectangle {
     in property <string> label;
     in property <string> icon;
     in property <string> description;
+    in property <bool> enabled: true;
     callback clicked;
     border-radius: 12px;
+    opacity: root.enabled ? 1 : 0.5;
     background: touch.pressed ? Palette.ink.transparentize(76%) : Palette.ink.transparentize(90%);
     animate background { duration: 90ms; }
     accessible-role: button;
     accessible-label: root.description != "" ? root.description : root.label;
-    accessible-action-default => { root.clicked(); }
+    accessible-action-default => { if root.enabled { root.clicked(); } }
 
     if root.icon == "": Label { text: root.label; font-size: 24px; horizontal-alignment: center; }
     if root.icon != "": Mdi { text: root.icon; font-size: 24px; horizontal-alignment: center; }
-    touch := TouchArea { clicked => { root.clicked(); } }
+    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
 // 3×4 keypad: digits, a configurable bottom-left key, 0 and backspace.
 export component PinPad inherits Rectangle {
     in property <string> left-icon: Icons.close;
     in property <string> left-description;
+    in property <bool> input-enabled: true;
     callback digit(string);
     callback erase;
     callback left;
@@ -37,6 +40,7 @@ export component PinPad inherits Rectangle {
         width: root.key-width;
         height: root.key-height;
         label: key;
+        enabled: key == "left" || root.input-enabled;
         icon: key == "left" ? root.left-icon : key == "erase" ? Icons.backspace-outline : "";
         description: key == "left" ? root.left-description : key == "erase" ? I18n.text("backspace") : "";
         clicked => {
@@ -47,19 +51,43 @@ export component PinPad inherits Rectangle {
     }
 }
 
-// One dot per entered digit (at least four slots), red after a wrong entry.
-component PinDots inherits HorizontalLayout {
+// A fixed set of slots for unlocking. PIN setup can grow as the user types.
+component PinDots inherits Rectangle {
     in property <int> count;
+    in property <int> slots: max(4, root.count);
     in property <bool> error;
-    alignment: center;
-    spacing: 14px;
-    for slot in max(4, root.count): Rectangle {
-        width: 16px;
-        height: 16px;
-        border-radius: 8px;
-        border-width: 2px;
-        border-color: root.error ? Palette.error : slot < root.count ? Palette.accent : Palette.muted;
-        background: slot < root.count ? (root.error ? Palette.error : Palette.accent) : transparent;
+    in property <int> shake-serial;
+    private property <bool> shaking;
+    private property <duration> shake-start;
+    private property <float> shake-progress: root.shaking
+        ? clamp((animation-tick() - root.shake-start) / 360ms, 0, 1) : 0;
+
+    height: 20px;
+    changed shake-serial => {
+        root.shake-start = animation-tick();
+        root.shaking = true;
+    }
+    Timer {
+        interval: 360ms;
+        running: root.shaking;
+        triggered => { root.shaking = false; }
+    }
+
+    HorizontalLayout {
+        x: root.shaking ? 14px * (1 - root.shake-progress) * sin(1080deg * root.shake-progress) : 0px;
+        width: parent.width;
+        height: parent.height;
+        alignment: center;
+        spacing: root.width < 190px ? 5px : 10px;
+        for slot in root.slots: Rectangle {
+            width: 14px;
+            height: 14px;
+            cross-axis-self-alignment: center;
+            border-radius: 7px;
+            border-width: 2px;
+            border-color: root.error ? Palette.error : slot < root.count ? Palette.accent : Palette.muted;
+            background: slot < root.count ? (root.error ? Palette.error : Palette.accent) : transparent;
+        }
     }
 }
 
@@ -115,8 +143,8 @@ export component LockScreen inherits Rectangle {
     in property <string> remaining;
     // Thumbnail of the current print, shared with the dashboard print card.
     in property <image> preview;
-    in property <bool> pin-required;
-    in property <string> error;
+    in property <int> pin-length;
+    in property <string> retry;
     in property <int> error-serial;
     in property <bool> can-stop;
     callback unlock(string);
@@ -128,6 +156,10 @@ export component LockScreen inherits Rectangle {
     private property <length> threshold: root.height * 0.22;
     private property <float> lift: min(1, root.drag / root.threshold);
     changed error-serial => { root.pin = ""; }
+    changed pin-length => {
+        root.pin = "";
+        if root.pin-length == 0 { root.pin-stage = false; }
+    }
 
     background: Palette.background;
     TouchArea {}
@@ -143,7 +175,7 @@ export component LockScreen inherits Rectangle {
                 root.drag = 0px;
             } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
                 if root.drag >= root.threshold {
-                    if root.pin-required {
+                    if root.pin-length > 0 {
                         root.pin = "";
                         root.pin-stage = true;
                     } else {
@@ -266,7 +298,7 @@ export component LockScreen inherits Rectangle {
                 }
             }
             Label {
-                text: I18n.text(root.pin-required ? "lock_swipe_pin" : "lock_swipe");
+                text: I18n.text(root.pin-length > 0 ? "lock_swipe_pin" : "lock_swipe");
                 color: Palette.muted;
                 font-size: 15px;
                 horizontal-alignment: center;
@@ -295,30 +327,47 @@ export component LockScreen inherits Rectangle {
                 spacing: 18px;
                 Mdi { text: Icons.lock-outline; font-size: 40px; height: 44px; color: Palette.accent; horizontal-alignment: center; }
                 Label { text: I18n.text("lock_enter_pin"); font-size: 22px; font-weight: 600; horizontal-alignment: center; }
-                PinDots { count: root.pin.character-count; error: root.error != "" && root.pin == ""; }
-                Label {
-                    text: root.error;
-                    color: Palette.error;
-                    horizontal-alignment: center;
-                    height: 20px;
+                PinDots {
+                    count: root.pin.character-count;
+                    slots: root.pin-length;
+                    error: root.retry != "";
+                    shake-serial: root.error-serial;
+                }
+                VerticalLayout {
+                    spacing: 3px;
+                    Label {
+                        text: root.retry != "" ? I18n.text("lock_wrong_pin") : "";
+                        color: Palette.error;
+                        horizontal-alignment: center;
+                        height: 21px;
+                    }
+                    Label {
+                        text: root.retry;
+                        color: Palette.muted;
+                        horizontal-alignment: center;
+                        font-size: 14px;
+                        height: 38px;
+                        wrap: word-wrap;
+                    }
                 }
             }
             VerticalLayout {
                 width: min(root.width * 0.48, 340px);
-                spacing: 10px;
                 PinPad {
                     vertical-stretch: 1;
-                    left-icon: Icons.arrow-left;
-                    left-description: I18n.text("back");
-                    digit(key) => { if root.pin.character-count < 8 { root.pin += key; } }
+                    left-icon: Icons.lock-outline;
+                    left-description: I18n.text("lock_show_clock");
+                    input-enabled: root.retry == "";
+                    digit(key) => {
+                        if root.pin-length > 0 && root.retry == "" && root.pin.character-count < root.pin-length {
+                            root.pin += key;
+                            if root.pin.character-count == root.pin-length {
+                                root.unlock(root.pin);
+                            }
+                        }
+                    }
                     erase => { root.pin = root.remove-last(root.pin); }
                     left => { Motion.fade-out(); root.pin-stage = false; root.pin = ""; }
-                }
-                PinKey {
-                    height: 52px;
-                    label: I18n.text("lock_unlock");
-                    background: root.pin.character-count >= 4 ? Palette.accent : Palette.accent.transparentize(80%);
-                    clicked => { if root.pin.character-count >= 4 { root.unlock(root.pin); } }
                 }
             }
         }

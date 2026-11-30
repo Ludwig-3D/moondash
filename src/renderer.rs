@@ -158,11 +158,16 @@ impl Renderer {
         }
     }
 
-    pub fn select(self, fullscreen: bool) -> Result<(), slint::PlatformError> {
+    pub fn select(
+        self,
+        fullscreen: bool,
+        trackpad: &crate::trackpad::Trackpad,
+    ) -> Result<(), slint::PlatformError> {
         use slint::winit_030::winit::window::Fullscreen;
 
         let backend = slint::BackendSelector::new()
             .backend_name("winit".into())
+            .with_winit_custom_application_handler(trackpad.handler())
             .with_winit_window_attributes_hook(move |attributes| {
                 if fullscreen {
                     attributes

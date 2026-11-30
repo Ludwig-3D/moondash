@@ -13,6 +13,7 @@ mod resources;
 mod shortcuts;
 mod theme;
 mod tools;
+mod trackpad;
 mod updates;
 mod version;
 mod wayland_power;
@@ -185,8 +186,10 @@ fn run(
     renderer: Renderer,
     started: Rc<Cell<bool>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    renderer.select(options.fullscreen)?;
+    let trackpad = trackpad::Trackpad::default();
+    renderer.select(options.fullscreen, &trackpad)?;
     let ui = Moondash::new()?;
+    trackpad.attach(&ui);
     let _ = rustls::crypto::ring::default_provider().install_default();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)

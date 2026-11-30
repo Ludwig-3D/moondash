@@ -121,6 +121,7 @@ export component MeshViewDialog inherits Rectangle {
                         height: parent.height;
                         started => { root.pinch-zoom = root.zoom; }
                         updated => { root.set-zoom(root.pinch-zoom * self.scale); }
+                        cancelled => { root.set-zoom(root.pinch-zoom); }
 
                         TouchArea {
                             mouse-cursor: move;

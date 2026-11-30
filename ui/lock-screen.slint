@@ -161,6 +161,55 @@ export component LockScreen inherits Rectangle {
         if root.pin-length == 0 { root.pin-stage = false; }
     }
 
+    function advance-lock() {
+        if root.pin-length > 0 {
+            root.pin = "";
+            root.pin-stage = true;
+        } else {
+            root.unlock("");
+        }
+    }
+
+    function enter-digit(digit: string) {
+        if root.pin-length > 0 && root.retry == "" && root.pin.character-count < root.pin-length {
+            root.pin += digit;
+            if root.pin.character-count == root.pin-length {
+                root.unlock(root.pin);
+            }
+        }
+    }
+
+    function erase-digit() {
+        if root.retry == "" { root.pin = root.remove-last(root.pin); }
+    }
+
+    function show-clock() {
+        Motion.fade-out();
+        root.pin-stage = false;
+        root.pin = "";
+    }
+
+    init => { keys.focus(); }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
+                return accept;
+            } else if event.text == Key.Escape {
+                if root.pin-stage { root.show-clock(); }
+            } else if event.text == Key.Backspace {
+                if root.pin-stage { root.erase-digit(); }
+            } else if event.text.character-count == 1 && event.text.is-float() && root.pin-length > 0 {
+                if !root.pin-stage { root.advance-lock(); }
+                root.enter-digit(event.text);
+            } else if !root.pin-stage &&
+                (event.text == Key.Return || event.text == Key.UpArrow || event.text == " ") {
+                root.advance-lock();
+            }
+            return accept;
+        }
+    }
+
     background: Palette.background;
     TouchArea {}
 
@@ -174,14 +223,7 @@ export component LockScreen inherits Rectangle {
             if event.kind == PointerEventKind.down {
                 root.drag = 0px;
             } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
-                if root.drag >= root.threshold {
-                    if root.pin-length > 0 {
-                        root.pin = "";
-                        root.pin-stage = true;
-                    } else {
-                        root.unlock("");
-                    }
-                }
+                if root.drag >= root.threshold { root.advance-lock(); }
                 root.drag = 0px;
             }
         }
@@ -358,16 +400,9 @@ export component LockScreen inherits Rectangle {
                     left-icon: Icons.lock-outline;
                     left-description: I18n.text("lock_show_clock");
                     input-enabled: root.retry == "";
-                    digit(key) => {
-                        if root.pin-length > 0 && root.retry == "" && root.pin.character-count < root.pin-length {
-                            root.pin += key;
-                            if root.pin.character-count == root.pin-length {
-                                root.unlock(root.pin);
-                            }
-                        }
-                    }
-                    erase => { root.pin = root.remove-last(root.pin); }
-                    left => { Motion.fade-out(); root.pin-stage = false; root.pin = ""; }
+                    digit(key) => { root.enter-digit(key); }
+                    erase => { root.erase-digit(); }
+                    left => { root.show-clock(); }
                 }
             }
         }

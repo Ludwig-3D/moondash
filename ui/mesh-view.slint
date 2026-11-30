@@ -21,15 +21,7 @@ export component MeshViewDialog inherits Rectangle {
     private property <float> drag-pitch;
     private property <length> drag-origin-x;
     private property <length> drag-origin-y;
-    private property <int> first-touch-id: -1;
-    private property <int> second-touch-id: -1;
-    private property <float> first-touch-x;
-    private property <float> first-touch-y;
-    private property <float> second-touch-x;
-    private property <float> second-touch-y;
-    private property <float> pinch-distance;
     private property <float> pinch-zoom: 1;
-    private property <bool> block-touch-drag;
     private property <bool> redraw;
     private property <bool> compact: root.width < 700px;
 
@@ -124,71 +116,34 @@ export component MeshViewDialog inherits Rectangle {
                         horizontal-alignment: center;
                     }
 
-                    TouchArea {
-                        mouse-cursor: move;
-                        scroll-event(event) => {
-                            root.set-zoom(root.zoom * (1 - event.delta-y / 600px));
-                            return accept;
-                        }
-                        pointer-event(event) => {
-                            if event.touch-finger-id != 0 {
-                                if event.kind == PointerEventKind.down {
-                                    if root.first-touch-id < 0 {
-                                        root.first-touch-id = event.touch-finger-id;
-                                        root.first-touch-x = self.mouse-x / 1px;
-                                        root.first-touch-y = self.mouse-y / 1px;
-                                    } else if root.second-touch-id < 0 && event.touch-finger-id != root.first-touch-id {
-                                        root.second-touch-id = event.touch-finger-id;
-                                        root.second-touch-x = self.mouse-x / 1px;
-                                        root.second-touch-y = self.mouse-y / 1px;
-                                        root.pinch-distance = sqrt(
-                                            (root.second-touch-x - root.first-touch-x) * (root.second-touch-x - root.first-touch-x)
-                                            + (root.second-touch-y - root.first-touch-y) * (root.second-touch-y - root.first-touch-y)
-                                        );
-                                        root.pinch-zoom = root.zoom;
-                                        root.block-touch-drag = true;
-                                    }
-                                }
-                                if event.kind == PointerEventKind.move {
-                                    if event.touch-finger-id == root.first-touch-id {
-                                        root.first-touch-x = self.mouse-x / 1px;
-                                        root.first-touch-y = self.mouse-y / 1px;
-                                    }
-                                    if event.touch-finger-id == root.second-touch-id {
-                                        root.second-touch-x = self.mouse-x / 1px;
-                                        root.second-touch-y = self.mouse-y / 1px;
-                                    }
-                                    if root.second-touch-id >= 0 && root.pinch-distance > 0 {
-                                        let current-distance = sqrt(
-                                            (root.second-touch-x - root.first-touch-x) * (root.second-touch-x - root.first-touch-x)
-                                            + (root.second-touch-y - root.first-touch-y) * (root.second-touch-y - root.first-touch-y)
-                                        );
-                                        root.set-zoom(root.pinch-zoom * current-distance / max(root.pinch-distance, 1));
-                                    }
-                                }
-                                if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
-                                    if event.touch-finger-id == root.first-touch-id { root.first-touch-id = -1; }
-                                    if event.touch-finger-id == root.second-touch-id { root.second-touch-id = -1; }
-                                    if root.second-touch-id < 0 { root.pinch-distance = 0; }
-                                    if root.first-touch-id < 0 && root.second-touch-id < 0 {
-                                        root.block-touch-drag = false;
-                                    }
+                    gesture := ScaleRotateGestureHandler {
+                        width: parent.width;
+                        height: parent.height;
+                        started => { root.pinch-zoom = root.zoom; }
+                        updated => { root.set-zoom(root.pinch-zoom * self.scale); }
+
+                        TouchArea {
+                            mouse-cursor: move;
+                            scroll-event(event) => {
+                                root.set-zoom(root.zoom * (1 - event.delta-y / 600px));
+                                return accept;
+                            }
+                            pointer-event(event) => {
+                                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                                    root.drag-yaw = root.yaw;
+                                    root.drag-pitch = root.pitch;
+                                    root.drag-origin-x = self.mouse-x;
+                                    root.drag-origin-y = self.mouse-y;
+                                    keys.focus();
                                 }
                             }
-                            if event.kind == PointerEventKind.down && (event.button == PointerEventButton.left || event.touch-finger-id != 0) {
-                                root.drag-yaw = root.yaw;
-                                root.drag-pitch = root.pitch;
-                                root.drag-origin-x = self.mouse-x;
-                                root.drag-origin-y = self.mouse-y;
-                                keys.focus();
-                            }
-                        }
-                        moved => {
-                            if self.pressed && !root.block-touch-drag {
-                                root.set-angle(
-                                    root.drag-yaw + (self.mouse-x - root.drag-origin-x) / 1px * 0.65,
-                                    root.drag-pitch + (self.mouse-y - root.drag-origin-y) / 1px * 0.45
-                                );
+                            moved => {
+                                if self.pressed && !gesture.active {
+                                    root.set-angle(
+                                        root.drag-yaw + (self.mouse-x - root.drag-origin-x) / 1px * 0.65,
+                                        root.drag-pitch + (self.mouse-y - root.drag-origin-y) / 1px * 0.45
+                                    );
+                                }
                             }
                         }
                     }

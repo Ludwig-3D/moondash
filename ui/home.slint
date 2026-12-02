@@ -4,6 +4,7 @@ import { DashboardStats, DashboardStatsCard } from "dashboard-stats.slint";
 import { Icons } from "icons.slint";
 import { Palette, Row, Label, Mdi, Tile } from "widgets.slint";
 import { Motion } from "motion.slint";
+import { AfcStrip, AfcUnit } from "afc.slint";
 
 export struct Notification {
     id: string,
@@ -317,6 +318,7 @@ component NotificationCard inherits Rectangle {
 }
 
 export component Dashboard inherits HorizontalLayout {
+    in property <[AfcUnit]> afc-units;
 
     in property <bool> ready;
     in property <bool> online;
@@ -477,6 +479,12 @@ export component Dashboard inherits HorizontalLayout {
                     Rectangle { height: 1px; background: Palette.divider; }
                 }
                 Rectangle { vertical-stretch: 1; }
+                // AFC lanes at the bottom, like the Tauri shortcut bar.
+                if root.afc-units.length > 0: Rectangle { height: 1px; background: Palette.divider; }
+                if root.afc-units.length > 0: AfcStrip {
+                    units: root.afc-units;
+                    open(unit) => { root.action("afc-open-unit", unit); }
+                }
             }
         }
     }

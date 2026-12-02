@@ -84,6 +84,9 @@ export component Wipe inherits Rectangle {
         y: root.shown ? -root.from-y : 0px;
         width: root.width;
         height: root.height;
+        // The snapshot is the whole window; show only this region of it while it
+        // slides, not the neighbouring UI (tab bar, rail) that moves into view.
+        clip: true;
         animate x, y { duration: Motion.page; easing: ease-in-out; }
         Image {
             source: root.snapshot;

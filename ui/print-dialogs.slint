@@ -122,7 +122,9 @@ export component PrintDialog inherits Rectangle {
                 if root.mode == "print" && root.tools.length > 0: ScrollView {
                     vertical-stretch: 1;
 
+                    // Pinned to the top like Tauri's tool strip; Slint would center it.
                     grid := Rectangle {
+                        y: 0px;
                         height: ceil(root.tools.length / 4) * 132px;
                         private property <length> tile-width: (self.width - 36px) / 4;
 

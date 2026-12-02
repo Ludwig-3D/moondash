@@ -1,4 +1,5 @@
 mod activity;
+mod afc;
 mod dev;
 mod pin_retry;
 mod stats;
@@ -97,6 +98,19 @@ struct State {
     requested_files: HashSet<String>,
     motion_busy: bool,
     afc_unit: String,
+    /// Lanes running TOOL_LOAD ("load") or LANE_UNLOAD ("eject").
+    afc_busy: HashMap<String, &'static str>,
+    /// Units and lanes last pushed to the UI.
+    afc_shown: Vec<(String, Vec<Lane>)>,
+    /// Which lanes had filament at the last update, and lanes with new filament
+    /// waiting for their lane dialog.
+    afc_filament: Option<HashMap<String, bool>>,
+    afc_pending: HashSet<String>,
+    /// Lane of the open lane or Infinite Spool dialog.
+    afc_dialog_lane: String,
+    /// Dev page AFC simulation and its pending command replies.
+    afc_simulation: RefCell<Option<afc::AfcSimulation>>,
+    sim_replies: RefCell<Vec<afc::SimReply>>,
     tool_view: String,
     mesh_preview: RefCell<Vec<Vec<f64>>>,
     /// Dev page print simulation; print controls update it instead of the printer.
@@ -202,6 +216,13 @@ pub fn start(
         requested_files: HashSet::new(),
         motion_busy: false,
         afc_unit: String::new(),
+        afc_busy: HashMap::new(),
+        afc_shown: Vec::new(),
+        afc_filament: None,
+        afc_pending: HashSet::new(),
+        afc_dialog_lane: String::new(),
+        afc_simulation: RefCell::default(),
+        sim_replies: RefCell::default(),
         tool_view: String::new(),
         mesh_preview: RefCell::default(),
         simulation: RefCell::default(),
@@ -547,6 +568,26 @@ impl State {
             .borrow()
             .as_ref()
             .map(|simulation| (simulation.stopped, simulation.due()));
+        // AFC simulation: deliver finished commands and show their effect.
+        let due: Vec<String> = {
+            let mut replies = self.sim_replies.borrow_mut();
+            let (ready, waiting): (Vec<_>, Vec<_>) = replies
+                .drain(..)
+                .partition(|reply| reply.due <= Instant::now());
+            *replies = waiting;
+            ready.into_iter().map(|reply| reply.tag).collect()
+        };
+        let afc_changed = self
+            .afc_simulation
+            .borrow()
+            .as_ref()
+            .is_some_and(|simulation| simulation.changed);
+        if afc_changed {
+            self.set_status(ui, self.real_status.clone());
+        }
+        for tag in due {
+            self.reply(ui, &tag, Ok(json!("ok")));
+        }
         match simulation {
             Some((true, _)) => self.stop_simulation(ui),
             Some((false, true)) => {
@@ -748,7 +789,11 @@ impl State {
         if self.simulation.borrow_mut().take().is_some() {
             log::info!(target: "moondash::ui", "Print simulation stopped");
             ui.set_dev_simulating(false);
-            let real = std::mem::take(&mut self.real_status);
+            let real = if self.afc_simulation.borrow().is_some() {
+                self.real_status.clone()
+            } else {
+                std::mem::take(&mut self.real_status)
+            };
             self.set_status(ui, real);
         }
     }
@@ -1159,6 +1204,19 @@ impl State {
 
     fn send_call(&self, ui: &Moondash, call: Call) -> bool {
         let method = call.method;
+        if method == "printer.gcode.script"
+            && let Some(simulation) = self.afc_simulation.borrow_mut().as_mut()
+            && let Some(delay) = call.params["script"]
+                .as_str()
+                .and_then(|script| simulation.handle(script))
+        {
+            log::info!(target: "moondash::ui", "AFC simulation handled {}", call.params["script"]);
+            self.sim_replies.borrow_mut().push(afc::SimReply {
+                due: Instant::now() + delay,
+                tag: call.tag,
+            });
+            return true;
+        }
         if let Some(simulation) = self.simulation.borrow_mut().as_mut()
             && simulation.control(method)
         {
@@ -1360,9 +1418,17 @@ impl State {
     }
 
     fn set_status(&mut self, ui: &Moondash, mut status: Map<String, Value>) {
-        if let Some(simulation) = self.simulation.borrow_mut().as_mut() {
+        let print_simulation = self.simulation.borrow().is_some();
+        let afc_simulation = self.afc_simulation.borrow().is_some();
+        if print_simulation || afc_simulation {
             self.real_status = status.clone();
+        }
+        if let Some(simulation) = self.simulation.borrow_mut().as_mut() {
             simulation.patch(&mut status);
+        }
+        if let Some(simulation) = self.afc_simulation.borrow_mut().as_mut() {
+            simulation.patch(&mut status);
+            simulation.changed = false;
         }
         for (object, label) in [("webhooks", "Klipper"), ("print_stats", "print")] {
             let previous = self
@@ -1527,9 +1593,7 @@ impl State {
         }
         self.update_shortcuts(ui);
         self.update_notifications(ui);
-        if self.page == "tune" && self.tab == "afc" {
-            self.update_afc(ui);
-        }
+        self.update_afc(ui);
         self.dev_dirty = true;
         if (self.page == "tune" && self.tab == "objects")
             || (self.page == "settings" && self.tab == "tools")
@@ -2053,14 +2117,8 @@ impl State {
             _ => "speedometer-medium",
         });
         speed.tone = ink;
+        // AFC lanes are shown below these as the AFC strip, like the Tauri shortcut bar.
         shortcuts.push(speed);
-        if self.status.contains_key("AFC") {
-            shortcuts.push(Row {
-                icon: icons::glyph("printer-3d-nozzle"),
-                tone: ink,
-                ..row("AFC", "", "show-afc", "", "")
-            });
-        }
 
         let macros: Vec<_> = array(&self.config["shortcutbuttons"])
             .iter()
@@ -2104,96 +2162,6 @@ impl State {
         set_model(&ui.get_sensors(), &sensors, |model| ui.set_sensors(model));
         set_model(&ui.get_macros(), &macros, |model| ui.set_macros(model));
         self.update_dashboard_stats(ui);
-    }
-
-    fn update_afc(&mut self, ui: &Moondash) {
-        let root = self.object("AFC");
-        let mut ordered_units: Vec<String> = array(&root["units"])
-            .iter()
-            .filter_map(|unit| {
-                let id = unit.as_str()?;
-                Some(id.split_once(' ').map_or(id, |(_, unit)| unit).to_owned())
-            })
-            .collect();
-        let mut unit_lanes: HashMap<String, Vec<(String, &Value)>> = HashMap::new();
-        for (key, lane) in &self.status {
-            let Some(name) = key.strip_prefix("AFC_stepper ") else {
-                continue;
-            };
-            let unit = lane["unit"].as_str().unwrap_or("AFC");
-            if !ordered_units.iter().any(|candidate| candidate == unit) {
-                ordered_units.push(unit.into());
-            }
-            unit_lanes
-                .entry(unit.to_owned())
-                .or_default()
-                .push((name.to_owned(), lane));
-        }
-        let chosen = ordered_units
-            .iter()
-            .find(|unit| **unit == self.afc_unit)
-            .or_else(|| ordered_units.first())
-            .cloned()
-            .unwrap_or_default();
-        let lanes: Vec<Lane> = unit_lanes
-            .get(&chosen)
-            .into_iter()
-            .flatten()
-            .map(|(name, lane)| {
-                let loaded = lane["tool_loaded"].as_bool().unwrap_or_default()
-                    || root["current_load"].as_str() == Some(name)
-                    || root["current_lane"].as_str() == Some(name);
-                let has_filament = lane["prep"].as_bool().unwrap_or_default()
-                    || lane["load"].as_bool().unwrap_or_default()
-                    || lane["loaded_to_hub"].as_bool().unwrap_or_default()
-                    || loaded;
-                let color = if has_filament {
-                    config_color(&lane["color"], 0x383838)
-                } else {
-                    rgb(0x383838)
-                };
-                let brightness = 299 * u32::from(color.red())
-                    + 587 * u32::from(color.green())
-                    + 114 * u32::from(color.blue());
-                let material = lane["material"]
-                    .as_str()
-                    .filter(|material| !material.is_empty());
-                Lane {
-                    name: name.as_str().into(),
-                    material: if has_filament {
-                        material.unwrap_or(name)
-                    } else {
-                        tr(ui, "empty")
-                    }
-                    .into(),
-                    weight: number(&lane["weight"])
-                        .filter(|_| has_filament)
-                        .map(|weight| format!("{weight:.0} g").into())
-                        .unwrap_or_default(),
-                    color,
-                    ink: if brightness >= 138_000 {
-                        rgb(0x161616)
-                    } else {
-                        rgb(0xffffff)
-                    },
-                    loaded,
-                    has_filament,
-                    has_runout: lane["runout_lane"].as_str().is_some_and(|runout| {
-                        !runout.is_empty() && !runout.eq_ignore_ascii_case("none")
-                    }),
-                }
-            })
-            .collect();
-        let units: Vec<Row> = ordered_units
-            .iter()
-            .map(|unit| Row {
-                active: unit == &chosen,
-                ..info(unit.as_str(), "")
-            })
-            .collect();
-        self.afc_unit = chosen;
-        set_model(&ui.get_afc_units(), &units, |model| ui.set_afc_units(model));
-        set_model(&ui.get_afc_lanes(), &lanes, |model| ui.set_afc_lanes(model));
     }
 
     fn update_jobs(&self, ui: &Moondash) {
@@ -3398,31 +3366,6 @@ impl State {
         }
     }
 
-    fn open_print_lanes(&mut self, ui: &Moondash, tool: &str) {
-        let lanes: Vec<Row> = self
-            .status
-            .iter()
-            .filter_map(|(key, lane)| {
-                let name = key.strip_prefix("AFC_stepper ")?;
-                let detail = lane["material"].as_str().unwrap_or_default();
-                Some(row(
-                    name,
-                    detail,
-                    "apply-print-lane",
-                    name,
-                    tr(ui, "select"),
-                ))
-            })
-            .collect();
-        if !lanes.is_empty() {
-            self.print_mapping = Some(tool.into());
-            set_model(&ui.get_dialog_options(), &lanes, |model| {
-                ui.set_dialog_options(model)
-            });
-            ui.set_print_lane_picker(true);
-        }
-    }
-
     fn browse_to(&mut self, ui: &Moondash, path: String) {
         if !ui.get_folder_picker() || self.invalid_folder_target(ui, &path) {
             return;
@@ -3787,6 +3730,9 @@ impl State {
     }
 
     fn action(&mut self, ui: &Moondash, action: &str, argument: &str) {
+        if self.afc_action(ui, action, argument) {
+            return;
+        }
         match action {
             "dismiss" => ui.set_message("".into()),
             "dismiss-notification" => self.dismiss_notification(ui, argument),
@@ -3952,24 +3898,6 @@ impl State {
             "show-objects" => self.navigate(ui, "tune", "objects"),
             "show-queue" => self.navigate(ui, "tune", "queue"),
             "show-afc" => self.navigate(ui, "tune", "afc"),
-            "afc-edit" => {
-                self.dialog(ui, argument, "", "menu", "", "");
-                let options = [
-                    (tr(ui, "material"), "afc-material", "printer-3d-nozzle"),
-                    (tr(ui, "color"), "afc-color", "palette"),
-                    (tr(ui, "weight"), "afc-weight", "scale"),
-                    (tr(ui, "tool_mapping"), "afc-map", "source-branch"),
-                ]
-                .map(|(title, action, icon)| Row {
-                    icon: icons::glyph(icon),
-                    ..row(title, "", action, argument, "")
-                });
-                ui.set_dialog_options(ModelRc::new(VecModel::from(options.to_vec())));
-            }
-            "afc-unit" => {
-                self.afc_unit = argument.into();
-                self.update_afc(ui);
-            }
             "file-sort" => {
                 self.file_sort = argument.parse().unwrap_or_default();
                 ui.set_file_sort(i32::from(self.file_sort));
@@ -4109,7 +4037,7 @@ impl State {
                     "file-queued",
                 );
             }
-            "print-tool" => self.open_print_lanes(ui, argument),
+            "print-tool" => self.open_lane_switch(ui, argument),
             "close-print-lanes" => {
                 self.print_mapping = None;
                 fade_dialog_out(ui);
@@ -4170,6 +4098,33 @@ impl State {
             "unlock" => self.unlock(ui, argument),
             // Dev page: show the lock screen without waiting for the display to sleep.
             "dev-lock" => self.lock(ui),
+            "dev-simulate-afc" => {
+                if self.afc_simulation.borrow().is_some() {
+                    log::info!(target: "moondash::ui", "AFC simulation stopped");
+                    *self.afc_simulation.borrow_mut() = None;
+                    self.sim_replies.borrow_mut().clear();
+                    ui.set_dev_simulating_afc(false);
+                    let real = if self.simulation.borrow().is_some() {
+                        self.real_status.clone()
+                    } else {
+                        std::mem::take(&mut self.real_status)
+                    };
+                    self.set_status(ui, real);
+                } else {
+                    log::info!(target: "moondash::ui", "AFC simulation started");
+                    if self.simulation.borrow().is_none() {
+                        self.real_status = self.status.clone();
+                    }
+                    *self.afc_simulation.borrow_mut() = Some(afc::AfcSimulation::new());
+                    ui.set_dev_simulating_afc(true);
+                    self.set_status(ui, self.real_status.clone());
+                }
+            }
+            "dev-afc-insert" => {
+                if let Some(simulation) = self.afc_simulation.borrow_mut().as_mut() {
+                    simulation.insert_filament();
+                }
+            }
             "dev-simulate" => {
                 if self.simulation.borrow().is_some() {
                     self.stop_simulation(ui);
@@ -4521,46 +4476,11 @@ impl State {
                     }
                 }
             }
-            "afc-load" | "afc-unload" | "exclude" => self.dialog(
+            "exclude" => self.dialog(
                 ui,
-                match action {
-                    "afc-load" => tr(ui, "load_lane_question"),
-                    "afc-unload" => tr(ui, "unload_lane_question"),
-                    _ => tr(ui, "skip_object_question"),
-                },
+                tr(ui, "skip_object_question"),
                 argument,
                 "confirm",
-                action,
-                argument,
-            ),
-            "afc-color" => {
-                let lane = format!("AFC_stepper {argument}");
-                if let Some(data) = self.status.get(&lane) {
-                    let selected = data["color"]
-                        .as_str()
-                        .and_then(theme::parse_rgb)
-                        .unwrap_or(0x434343);
-                    let extras = self
-                        .status
-                        .iter()
-                        .filter(|(key, _)| key.starts_with("AFC_stepper ") && **key != lane)
-                        .filter_map(|(_, data)| data["color"].as_str().and_then(theme::parse_rgb))
-                        .filter(|color| *color != 0x434343)
-                        .collect();
-                    let title = tr(ui, "choose_color");
-                    self.show_color_picker(ui, title, action, argument, selected, extras);
-                }
-            }
-            "afc-material" | "afc-map" | "afc-runout" | "afc-weight" => self.dialog(
-                ui,
-                match action {
-                    "afc-material" => tr(ui, "material"),
-                    "afc-map" => tr(ui, "tool_mapping"),
-                    "afc-weight" => tr(ui, "weight_g"),
-                    _ => tr(ui, "runout_destination"),
-                },
-                argument,
-                "text",
                 action,
                 argument,
             ),
@@ -4733,23 +4653,8 @@ impl State {
                 }
                 Err(error) => ui.set_dialog_detail(error.into()),
             }
-        } else if action == "afc-color"
-            && self.status.contains_key(&format!("AFC_stepper {argument}"))
-        {
-            let lane = format!("AFC_stepper {argument}");
-            let before = self.object(&lane)["color"]
-                .as_str()
-                .and_then(theme::parse_rgb)
-                .map(|color| format!("#{color:06X}"));
-            self.submit_printer_setting(
-                ui,
-                format!("SET_COLOR LANE={} COLOR={color:06X}", gcode_arg(argument)),
-                vec![Change::new(
-                    format!("AFC lane color for {argument}"),
-                    before,
-                    format!("#{color:06X}"),
-                )],
-            );
+        } else if action == "afc-color" {
+            self.afc_color_picked(ui, color);
         }
     }
 
@@ -4828,28 +4733,6 @@ impl State {
             "disable-motors" => self.motion(ui, "M84"),
             "macro" => self.script(ui, argument),
             "exclude" => self.script(ui, format!("EXCLUDE_OBJECT NAME={}", gcode_arg(&argument))),
-            "afc-load" => self.script(ui, format!("TOOL_LOAD LANE={}", gcode_arg(&argument))),
-            "afc-unload" => self.script(ui, format!("LANE_UNLOAD LANE={}", gcode_arg(&argument))),
-            "afc-material" | "afc-map" | "afc-runout" | "afc-weight" => {
-                if value.is_empty() || value.contains(['\n', '\r']) {
-                    ui.set_dialog_detail(tr(ui, "enter_a_value").into());
-                    return;
-                }
-                let parameter = match action.as_str() {
-                    "afc-material" => "MATERIAL",
-                    "afc-map" => "MAP",
-                    "afc-weight" => "WEIGHT",
-                    _ => "RUNOUT",
-                };
-                self.script(
-                    ui,
-                    format!(
-                        "SET_{parameter} LANE={} {parameter}={}",
-                        gcode_arg(&argument),
-                        gcode_arg(value)
-                    ),
-                );
-            }
             "mesh-calibrate" => self.script(ui, "BED_MESH_CALIBRATE"),
             "mesh-clear" => self.script(ui, "BED_MESH_CLEAR"),
             "mesh-remove" => self.script(
@@ -4945,6 +4828,9 @@ impl State {
     fn reply(&mut self, ui: &Moondash, tag: &str, reply: Result<Value, String>) {
         if let Some(action) = tag.strip_prefix("network:") {
             self.network_reply(ui, action, reply);
+            return;
+        }
+        if self.afc_reply(ui, tag, &reply) {
             return;
         }
 
@@ -5877,8 +5763,6 @@ fn confirm_button(action: &str) -> (&'static str, bool) {
         "queue-start" => ("start", false),
         "disable-motors" => ("disable", false),
         "macro" => ("run", false),
-        "afc-load" => ("load", false),
-        "afc-unload" => ("unload", false),
         "exclude" => ("skip", true),
         "mesh-calibrate" => ("calibrate", false),
         "mesh-clear" => ("clear", true),

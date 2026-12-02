@@ -1,103 +1,803 @@
+// AFC (Armored Turtle filament changer) UI, modeled on the Tauri branch's PanelAFC,
+// ShortcutBarAFC, LaneDialogAFC, InfiniteSpoolDialogAFC and SwitchLaneDialogAFC.
 import { I18n } from "i18n.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Icons } from "icons.slint";
-import { Palette, Row, Label, Tile } from "widgets.slint";
+import { BusyCircle, Palette, Row, Label, Mdi, Tile } from "widgets.slint";
+import { Motion, Wipe } from "motion.slint";
 
 export struct Lane {
     name: string,
+    // Material, or "Empty" without filament.
     material: string,
     weight: string,
+    // Lane color; grey (#434343) without filament.
     color: color,
+    // Readable text color on `color`, and the tint behind the action buttons.
     ink: color,
+    overlay: color,
     loaded: bool,
     has-filament: bool,
     has-runout: bool,
+    // Tool the lane is mapped to (e.g. T0).
+    map: string,
+    // "load" or "eject" while that command runs.
+    busy: string,
 }
 
-export component AfcPanel inherits HorizontalLayout {
+export struct AfcUnit {
+    name: string,
+    lanes: [Lane],
+}
 
-    in property <bool> enabled;
+// Unit selector shared by the panel and the dialogs: a tonal list like Vuetify's.
+component UnitList inherits Rectangle {
+    in property <[AfcUnit]> units;
+    in property <int> selected;
+    callback select(int);
+    border-radius: 12px;
+    background: Palette.ink.transparentize(92%);
+
+    ScrollView {
+        horizontal-scrollbar-policy: always-off;
+        VerticalLayout {
+            padding: 6px;
+            spacing: 4px;
+            alignment: start;
+            for unit[index] in root.units: Rectangle {
+                height: 44px;
+                border-radius: 8px;
+                background: index == root.selected ? Palette.accent.transparentize(84%)
+                    : touch.has-hover ? Palette.ink.transparentize(92%) : transparent;
+                Label {
+                    x: 12px;
+                    width: parent.width - 24px;
+                    text: unit.name;
+                    font-weight: index == root.selected ? 600 : 500;
+                    color: index == root.selected ? Palette.accent : Palette.ink;
+                }
+                touch := TouchArea { clicked => { root.select(index); } }
+            }
+        }
+    }
+}
+
+// Small label with the lane's own color, used in dialog titles.
+component LaneChip inherits Rectangle {
+    in property <Lane> lane;
+    height: 26px;
+    width: chip-label.preferred-width + 20px;
+    border-radius: 13px;
+    border-width: 1px;
+    border-color: Palette.ink.transparentize(82%);
+    background: root.lane.color;
+    chip-label := Label {
+        x: 10px;
+        text: root.lane.name;
+        color: root.lane.ink;
+        font-size: 13px;
+        font-weight: 600;
+    }
+}
+
+component LaneAction inherits Tile {
+    in property <Lane> lane;
+    in property <bool> working;
+    fill: transparent;
+    ink: root.lane.ink;
+    border-radius: 0px;
+    min-width: 0px;
+    icon-size: 24px;
+    if root.working: BusyCircle { width: 22px; height: 22px; ink: root.lane.ink; }
+}
+
+// Tune > Filament: one tall bar per lane of the selected unit, units on the right.
+export component AfcPanel inherits HorizontalLayout {
+    in property <bool> printing;
     in property <[Lane]> lanes;
-    in property <[Row]> units;
+    in property <[AfcUnit]> units;
+    in property <int> selected-unit;
+    // Unit switch transition: -1/1 slides the lanes down/up, with a snapshot of the
+    // previous unit sliding out (see Wipe in motion.slint).
+    in property <int> unit-direction;
+    in property <image> snapshot;
+    in property <length> window-width;
+    in property <length> window-height;
     callback action(string, string);
 
     spacing: 12px;
 
-    HorizontalLayout {
+    for unit-key in [root.selected-unit]: Wipe {
         horizontal-stretch: 1;
-        spacing: 12px;
+        direction-y: root.unit-direction;
+        previous: root.snapshot;
+        window-width: root.window-width;
+        window-height: root.window-height;
 
-        if root.lanes.length == 0: Label {
-            text: I18n.text("no_units_present");
-            horizontal-alignment: center;
-            color: Palette.muted;
+        if root.lanes.length == 0: Rectangle {
+            width: parent.width;
+            height: parent.height;
+            border-radius: 8px;
+            background: Palette.info.transparentize(86%);
+            Label {
+                text: I18n.text(root.units.length == 0 ? "no_units_present" : "afc_no_unit_selected");
+                color: Palette.info;
+                horizontal-alignment: center;
+            }
         }
 
-        for lane in root.lanes: lane-card := Rectangle {
-            horizontal-stretch: 1;
-            max-width: 112px;
-            border-radius: 11px;
-            border-width: lane.loaded ? 2px : 0px;
-            border-color: Palette.accent;
-            background: lane.color;
-            clip: true;
-            private property <color> action-tonal: lane.ink.transparentize(88%);
+        HorizontalLayout {
+            width: parent.width;
+            height: parent.height;
+            alignment: space-around;
+            spacing: 12px;
+            for lane in root.lanes: Rectangle {
+                width: 112px;
+                border-radius: 12px;
+                border-width: 2px;
+                border-color: lane.loaded ? Palette.accent : transparent;
+                background: lane.color;
+                clip: true;
 
-            VerticalLayout {
-                if lane.has-filament: HorizontalLayout {
-                    height: 44px;
-                    Tile {
-                        icon: Icons.pencil; fill: lane-card.action-tonal; ink: lane.ink; border-radius: 0px; min-width: 0px;
-                        enabled: root.enabled && !lane.loaded;
-                        clicked => { root.action("afc-edit", lane.name); }
-                    }
-                    Tile {
-                        icon: Icons.infinity; fill: lane-card.action-tonal; ink: lane.has-runout ? Palette.success : lane.ink; border-radius: 0px; min-width: 0px;
-                        enabled: root.enabled;
-                        clicked => { root.action("afc-runout", lane.name); }
+                if lane.has-filament: Rectangle {
+                    y: 0px;
+                    height: 48px;
+                    background: lane.overlay;
+                    HorizontalLayout {
+                        LaneAction {
+                            lane: lane;
+                            icon: Icons.pencil;
+                            enabled: !root.printing && !lane.loaded && lane.busy == "";
+                            clicked => { root.action("afc-edit", lane.name); }
+                        }
+                        LaneAction {
+                            lane: lane;
+                            icon: Icons.infinity;
+                            ink: lane.has-runout ? Palette.success : lane.ink;
+                            enabled: !root.printing && lane.busy == "";
+                            clicked => { root.action("afc-runout", lane.name); }
+                        }
                     }
                 }
 
                 VerticalLayout {
-                    vertical-stretch: 1;
+                    x: 6px;
+                    width: parent.width - 12px;
                     alignment: center;
                     spacing: 4px;
-                    Label { text: lane.material; color: lane.ink; font-size: 19px; font-weight: 600; horizontal-alignment: center; }
-                    if lane.weight != "": Label { text: lane.weight; color: lane.ink; font-size: 12px; horizontal-alignment: center; }
+                    Label {
+                        text: lane.material;
+                        color: lane.ink;
+                        font-size: 20px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                    }
+                    if lane.has-filament && lane.weight != "": Label {
+                        text: lane.weight;
+                        color: lane.ink;
+                        font-size: 12px;
+                        font-weight: 500;
+                        horizontal-alignment: center;
+                    }
                 }
 
-                if lane.has-filament: HorizontalLayout {
-                    height: 44px;
-                    Tile {
-                        icon: Icons.eject; fill: lane-card.action-tonal; ink: lane.ink; border-radius: 0px; min-width: 0px;
-                        enabled: root.enabled && !lane.loaded;
-                        clicked => { root.action("afc-unload", lane.name); }
-                    }
-                    Tile {
-                        icon: Icons.tray-arrow-down; fill: lane-card.action-tonal; ink: lane.ink; border-radius: 0px; min-width: 0px;
-                        enabled: root.enabled && !lane.loaded;
-                        clicked => { root.action("afc-load", lane.name); }
+                if lane.has-filament: Rectangle {
+                    y: parent.height - self.height;
+                    height: 48px;
+                    background: lane.overlay;
+                    HorizontalLayout {
+                        LaneAction {
+                            lane: lane;
+                            icon: lane.busy == "eject" ? "" : Icons.eject;
+                            working: lane.busy == "eject";
+                            enabled: !root.printing && !lane.loaded && lane.busy == "";
+                            clicked => { root.action("afc-unload", lane.name); }
+                        }
+                        LaneAction {
+                            lane: lane;
+                            icon: lane.busy == "load" ? "" : Icons.tray-arrow-down;
+                            working: lane.busy == "load";
+                            enabled: !root.printing && !lane.loaded && lane.busy == "";
+                            clicked => { root.action("afc-load", lane.name); }
+                        }
                     }
                 }
             }
         }
     }
 
-    Rectangle {
-        width: 110px;
-        border-radius: 6px;
-        background: Palette.raised;
-        ScrollView {
-            VerticalLayout {
-                padding: 5px;
-                spacing: 4px;
+    UnitList {
+        width: min(180px, root.width * 0.22);
+        units: root.units;
+        selected: root.selected-unit;
+        select(index) => { root.action("afc-unit", root.units[index].name); }
+    }
+}
 
-                for unit in root.units: Tile {
-                    label: unit.title;
-                    active: unit.active;
-                    fill: unit.active ? Palette.accent : transparent;
-                    clicked => { root.action("afc-unit", unit.title); }
+// Dashboard: the lanes of one unit as small colored pills, rotating through the units
+// every 15 seconds. Tapping opens the unit on Tune > Filament.
+export component AfcStrip inherits Rectangle {
+    in property <[AfcUnit]> units;
+    callback open(string);
+    private property <int> index;
+    private property <AfcUnit> unit: root.units.length > 0 ? root.units[mod(root.index, root.units.length)] : { name: "" };
+    height: 42px;
+    background: touch.pressed ? Palette.ink.transparentize(90%) : transparent;
+
+    Timer {
+        interval: 15s;
+        running: root.units.length > 1;
+        triggered => { root.index = mod(root.index + 1, root.units.length); }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 4px;
+        alignment: center;
+        for lane in root.unit.lanes: Rectangle {
+            width: min(8px, (root.width - 16px) / max(1, root.unit.lanes.length) - 4px);
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            border-width: 1px;
+            border-color: #ffffff14;
+            background: lane.has-filament ? lane.color : #ffffff29;
+        }
+    }
+    touch := TouchArea { clicked => { root.open(root.unit.name); } }
+}
+
+// Lane bar used by the Infinite Spool and lane switch dialogs.
+component LaneChoice inherits Rectangle {
+    in property <Lane> lane;
+    in property <bool> selected;
+    in property <bool> locked;
+    in property <bool> show-map;
+    callback clicked;
+    border-radius: 12px;
+    border-width: 2px;
+    border-color: root.selected ? Palette.accent : transparent;
+    background: root.lane.color;
+    opacity: root.locked ? 0.5 : 1;
+    clip: true;
+
+    Rectangle {
+        y: 0px;
+        height: 30px;
+        background: root.lane.overlay;
+        Label {
+            text: root.lane.name;
+            color: root.lane.ink;
+            font-size: 13px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+    }
+    if root.locked: Mdi {
+        x: parent.width - self.width - 8px;
+        y: 38px;
+        width: 20px;
+        height: 20px;
+        text: Icons.lock-outline;
+        font-size: 20px;
+        color: root.lane.ink;
+    }
+    VerticalLayout {
+        x: 4px;
+        y: 30px;
+        width: parent.width - 8px;
+        height: parent.height - 30px;
+        alignment: center;
+        spacing: 4px;
+        if root.selected: Mdi {
+            text: Icons.check-circle;
+            font-size: 24px;
+            height: 26px;
+            color: root.lane.ink;
+            horizontal-alignment: center;
+        }
+        Label {
+            text: root.lane.has-filament ? root.lane.material : "—";
+            color: root.lane.ink;
+            font-size: 17px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if root.lane.has-filament && root.lane.weight != "": Label {
+            text: root.lane.weight;
+            color: root.lane.ink;
+            font-size: 12px;
+            horizontal-alignment: center;
+        }
+        if root.show-map && root.lane.map != "": Label {
+            text: root.lane.map;
+            color: root.lane.ink;
+            font-size: 12px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+    }
+    TouchArea {
+        enabled: !root.locked;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Dialog shell shared by the AFC dialogs: title row, body, fan-dialog style footer.
+component AfcDialogCard inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <Lane> lane;
+    in property <bool> show-chip: true;
+    in property <length> card-width: 760px;
+    in property <length> body-height: 200px;
+    in property <string> save-label: I18n.text("save");
+    in property <bool> show-save: true;
+    in property <string> cancel-label: I18n.text("cancel");
+    in property <bool> can-save: true;
+    in property <bool> busy;
+    in property <string> error;
+    callback save;
+    callback cancel;
+
+    background: #00000052;
+    TouchArea {}
+
+    card := Rectangle {
+        width: min(root.width - 48px, root.card-width);
+        height: min(root.height - 24px, 64px + root.body-height + (root.error != "" ? 26px : 0px) + 52px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: 8px;
+        background: Palette.surface;
+        clip: true;
+
+        HorizontalLayout {
+            x: 24px;
+            y: 16px;
+            width: card.width - 48px;
+            height: 36px;
+            spacing: 12px;
+            Mdi { text: root.icon; width: 28px; font-size: 26px; }
+            Label { text: root.title; font-size: 24px; }
+            if root.show-chip: LaneChip { lane: root.lane; y: 5px; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+
+        Rectangle {
+            x: 24px;
+            y: 64px;
+            width: card.width - 48px;
+            height: card.height - 64px - 52px - (root.error != "" ? 26px : 0px);
+            @children
+        }
+
+        if root.error != "": Label {
+            x: 24px;
+            y: card.height - 52px - 24px;
+            width: card.width - 48px;
+            height: 22px;
+            text: root.error;
+            color: Palette.error;
+            font-size: 13px;
+        }
+
+        HorizontalLayout {
+            x: 8px;
+            y: card.height - self.height - 8px;
+            width: card.width - 16px;
+            height: 36px;
+            spacing: 8px;
+            alignment: end;
+            Tile {
+                width: I18n.german ? 99px : 78px;
+                fill: transparent;
+                enabled: !root.busy;
+                label: root.cancel-label;
+                clicked => { root.cancel(); }
+            }
+            if root.show-save: Rectangle {
+                width: I18n.german ? 100px : 78px;
+                Tile {
+                    fill: Palette.accent.transparentize(86%);
+                    ink: Palette.accent;
+                    enabled: root.can-save && !root.busy;
+                    label: root.busy ? "" : root.save-label;
+                    clicked => { root.save(); }
                 }
+                if root.busy: BusyCircle { width: 20px; height: 20px; }
+            }
+        }
+    }
+}
+
+component SectionLabel inherits Label {
+    font-size: 12px;
+    font-weight: 600;
+    color: Palette.muted;
+    height: 16px;
+}
+
+// Edit lane: a live preview of the spool next to material chips, color and weight,
+// saved together.
+export component AfcLaneDialog inherits Rectangle {
+    in property <Lane> lane;
+    in-out property <string> material;
+    in property <[string]> materials;
+    in property <color> lane-color;
+    in property <color> lane-ink;
+    in property <string> color-hex;
+    in-out property <int> weight;
+    in property <bool> busy;
+    in property <string> error;
+    callback pick-color;
+    callback save;
+    callback cancel;
+
+    private property <bool> menu-open;
+
+    function adjust(delta: int) {
+        root.weight = max(0, max(0, root.weight) + delta);
+    }
+
+    AfcDialogCard {
+        width: root.width;
+        height: root.height;
+        icon: Icons.pencil;
+        title: I18n.text("afc_edit_title");
+        lane: root.lane;
+        show-chip: false;
+        body-height: min(root.height - 24px - 116px, 300px);
+        busy: root.busy;
+        error: root.error;
+        save => { root.save(); }
+        cancel => { root.cancel(); }
+
+        HorizontalLayout {
+            spacing: 20px;
+
+            // Spool preview in the chosen color; fill shows the weight of a 1 kg spool.
+            preview := Rectangle {
+                width: 150px;
+                border-radius: 16px;
+                // Outline keeps dark spools visible on the dark dialog.
+                border-width: 1px;
+                border-color: Palette.ink.transparentize(82%);
+                background: root.lane-color;
+                clip: true;
+                animate background { duration: Motion.tab; }
+
+                Rectangle {
+                    y: 0px;
+                    height: 30px;
+                    background: root.lane-ink.transparentize(88%);
+                    Label {
+                        text: root.lane.name;
+                        color: root.lane-ink;
+                        font-size: 13px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                }
+                VerticalLayout {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    alignment: center;
+                    spacing: 6px;
+                    Label {
+                        text: root.material == "" ? "—" : root.material;
+                        color: root.lane-ink;
+                        font-size: 26px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                }
+                Rectangle {
+                    x: 14px;
+                    y: parent.height - 22px;
+                    width: parent.width - 28px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: root.lane-ink.transparentize(75%);
+                    Rectangle {
+                        x: 0px;
+                        width: parent.width * clamp(max(0, root.weight) / 1000, 0, 1);
+                        height: parent.height;
+                        border-radius: 3px;
+                        background: root.lane-ink;
+                        animate width { duration: Motion.tab; easing: ease-out; }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                alignment: start;
+
+                SectionLabel { text: I18n.text("filament"); }
+                // Same field style as the settings selects.
+                material-field := Rectangle {
+                    height: 48px;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: material-touch.has-hover || root.menu-open ? Palette.ink : Palette.ink.transparentize(65%);
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        Label {
+                            horizontal-stretch: 1;
+                            text: root.material == "" ? "—" : root.material;
+                        }
+                        Mdi { text: Icons.menu-down; width: 22px; font-size: 20px; color: Palette.muted; }
+                    }
+                    material-touch := TouchArea {
+                        enabled: !root.busy;
+                        mouse-cursor: pointer;
+                        clicked => { root.menu-open = !root.menu-open; }
+                    }
+                }
+
+                Rectangle { height: 6px; }
+                SectionLabel { text: I18n.text("color"); }
+                HorizontalLayout {
+                    height: 48px;
+                    color-button := Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 4px;
+                        border-width: 1px;
+                        border-color: color-touch.has-hover ? Palette.ink : Palette.ink.transparentize(65%);
+                        color-row := HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 10px;
+                            Rectangle {
+                                width: 28px;
+                                height: 28px;
+                                y: 10px;
+                                border-radius: 4px;
+                                border-width: 2px;
+                                border-color: Palette.ink.transparentize(70%);
+                                background: root.lane-color;
+                            }
+                            Label { horizontal-stretch: 1; text: root.color-hex; font-family: "Noto Sans Mono"; }
+                            Mdi { text: Icons.palette; width: 22px; font-size: 20px; color: Palette.muted; }
+                        }
+                        color-touch := TouchArea {
+                            enabled: !root.busy;
+                            mouse-cursor: pointer;
+                            clicked => { root.pick-color(); }
+                        }
+                    }
+                }
+
+                Rectangle { height: 6px; }
+                SectionLabel { text: I18n.text("weight"); }
+                HorizontalLayout {
+                    height: 48px;
+                    spacing: 6px;
+                    for delta in [-50, -10, -1]: Tile {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        label: "−" + abs(delta);
+                        fill: Palette.raised;
+                        enabled: !root.busy;
+                        clicked => { root.adjust(delta); }
+                    }
+                    Label {
+                        horizontal-stretch: 2;
+                        text: root.weight < 0 ? "— g" : root.weight + " g";
+                        font-size: 24px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                    for delta in [1, 10, 50]: Tile {
+                        horizontal-stretch: 1;
+                        min-width: 0px;
+                        label: "+" + delta;
+                        fill: Palette.raised;
+                        enabled: !root.busy;
+                        clicked => { root.adjust(delta); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Material choices, dropped down under the select.
+    if root.menu-open: Rectangle {
+        width: root.width;
+        height: root.height;
+        TouchArea { clicked => { root.menu-open = false; } }
+        Rectangle {
+            x: material-field.absolute-position.x - root.absolute-position.x;
+            y: material-field.absolute-position.y - root.absolute-position.y + material-field.height + 4px;
+            width: material-field.width;
+            height: min(root.height - self.y - 8px, root.materials.length * 40px + 8px);
+            border-radius: 5px;
+            border-width: 1px;
+            border-color: Palette.divider;
+            background: Palette.raised;
+            clip: true;
+            ScrollView {
+                horizontal-scrollbar-policy: always-off;
+                VerticalLayout {
+                    padding: 4px;
+                    for material in root.materials: Tile {
+                        height: 40px;
+                        fill: material == root.material ? Palette.accent.transparentize(86%) : transparent;
+                        ink: material == root.material ? Palette.accent : Palette.ink;
+                        clicked => {
+                            root.material = material;
+                            root.menu-open = false;
+                        }
+                        Label {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            color: parent.ink;
+                            text: material;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Infinite Spool: the lane AFC switches to when this one runs out.
+export component AfcSpoolDialog inherits Rectangle {
+    in property <Lane> lane;
+    in property <[AfcUnit]> units;
+    in property <int> unit-index;
+    in-out property <string> destination;
+    in property <bool> busy;
+    in property <string> error;
+    // Unit switch transition, as on the Filament tab (see Wipe in motion.slint).
+    in property <int> unit-direction;
+    in property <image> snapshot;
+    in property <length> window-width;
+    in property <length> window-height;
+    callback select-unit(int);
+    callback save;
+    callback cancel;
+    private property <AfcUnit> unit: root.units.length > 0 ? root.units[min(root.unit-index, root.units.length - 1)] : { name: "" };
+
+    AfcDialogCard {
+        width: root.width;
+        height: root.height;
+        icon: Icons.infinity;
+        title: I18n.text("afc_spool_title");
+        lane: root.lane;
+        card-width: 1000px;
+        body-height: min(root.height - 24px - 116px, 330px);
+        busy: root.busy;
+        error: root.error;
+        save => { root.save(); }
+        cancel => { root.cancel(); }
+
+        VerticalLayout {
+            spacing: 10px;
+            HorizontalLayout {
+                height: 40px;
+                spacing: 12px;
+                Label { text: I18n.text("afc_spool_destination"); color: Palette.muted; horizontal-stretch: 1; }
+                disabled := Rectangle {
+                    width: disabled-row.preferred-width;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: root.destination == "NONE" ? Palette.accent : Palette.ink.transparentize(82%);
+                    background: root.destination == "NONE" ? Palette.accent.transparentize(90%) : Palette.ink.transparentize(94%);
+                    disabled-row := HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        Mdi { text: Icons.cancel; width: 18px; font-size: 18px; color: root.destination == "NONE" ? Palette.accent : Palette.ink; }
+                        Label {
+                            text: I18n.text("afc_spool_disabled");
+                            font-size: 14px;
+                            color: root.destination == "NONE" ? Palette.accent : Palette.ink;
+                        }
+                        if root.destination == "NONE": Mdi { text: Icons.check; width: 18px; font-size: 18px; color: Palette.accent; }
+                    }
+                    TouchArea {
+                        enabled: !root.busy;
+                        clicked => { root.destination = "NONE"; }
+                    }
+                }
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                spacing: 12px;
+                for unit-key in [root.unit-index]: Wipe {
+                    horizontal-stretch: 1;
+                    direction-y: root.unit-direction;
+                    previous: root.snapshot;
+                    window-width: root.window-width;
+                    window-height: root.window-height;
+                    HorizontalLayout {
+                        width: parent.width;
+                        height: parent.height;
+                        spacing: 10px;
+                        for candidate in root.unit.lanes: LaneChoice {
+                            horizontal-stretch: 1;
+                            lane: candidate;
+                            selected: root.destination == candidate.name;
+                            locked: root.busy || candidate.name == root.lane.name || !candidate.has-filament;
+                            clicked => { root.destination = candidate.name; }
+                        }
+                    }
+                }
+                UnitList {
+                    width: 140px;
+                    units: root.units;
+                    selected: root.unit-index;
+                    select(index) => { root.select-unit(index); }
+                }
+            }
+        }
+    }
+}
+
+// Print dialog: pick the lane a tool prints from.
+export component AfcSwitchDialog inherits Rectangle {
+    in property <[AfcUnit]> units;
+    in property <int> unit-index;
+    in property <string> selected-lane;
+    in property <bool> busy;
+    // Unit switch transition, as on the Filament tab (see Wipe in motion.slint).
+    in property <int> unit-direction;
+    in property <image> snapshot;
+    in property <length> window-width;
+    in property <length> window-height;
+    callback select-unit(int);
+    callback select(string);
+    callback cancel;
+    private property <AfcUnit> unit: root.units.length > 0 ? root.units[min(root.unit-index, root.units.length - 1)] : { name: "" };
+
+    AfcDialogCard {
+        width: root.width;
+        height: root.height;
+        icon: Icons.tray-arrow-down;
+        title: I18n.text("select_lane");
+        show-chip: false;
+        card-width: 960px;
+        body-height: min(root.height - 24px - 116px, 300px);
+        busy: root.busy;
+        show-save: false;
+        cancel-label: I18n.text("close");
+        cancel => { root.cancel(); }
+
+        HorizontalLayout {
+            spacing: 12px;
+            for unit-key in [root.unit-index]: Wipe {
+                horizontal-stretch: 1;
+                direction-y: root.unit-direction;
+                previous: root.snapshot;
+                window-width: root.window-width;
+                window-height: root.window-height;
+                HorizontalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 10px;
+                    for lane in root.unit.lanes: LaneChoice {
+                        horizontal-stretch: 1;
+                        lane: lane;
+                        show-map: true;
+                        selected: root.selected-lane == lane.name;
+                        locked: root.busy;
+                        clicked => { root.select(lane.name); }
+                    }
+                }
+            }
+            UnitList {
+                width: 140px;
+                units: root.units;
+                selected: root.unit-index;
+                select(index) => { root.select-unit(index); }
             }
         }
     }

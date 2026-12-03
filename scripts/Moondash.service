@@ -1,6 +1,10 @@
 [Unit]
 Description=Moondash Wayland Kiosk
-After=systemd-user-sessions.service getty@tty1.service
+# Start as early as the display stack allows: only seat access (seatd) and the user's
+# runtime dir are needed. No network or Moonraker ordering; Moondash shows its startup
+# screen and connects to Moonraker once it is up.
+Wants=seatd.service user-runtime-dir@MC_UID.service
+After=seatd.service user-runtime-dir@MC_UID.service getty@tty1.service
 Conflicts=getty@tty1.service
 
 [Service]

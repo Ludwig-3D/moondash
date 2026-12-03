@@ -211,6 +211,9 @@ impl State {
                 .weight
                 .map(|weight| format!("{weight:.0} g").into())
                 .unwrap_or_default(),
+            fill: lane
+                .weight
+                .map_or(-1., |weight| (weight / 1000.).clamp(0., 1.) as f32),
             color: rgb(lane.color),
             ink,
             overlay,
@@ -429,6 +432,22 @@ impl State {
                         format!("LANE_UNLOAD LANE={lane_arg}"),
                     );
                 }
+            }
+            // Unload the lane that's loaded into the toolhead (back to its hub).
+            "afc-tool-unload" => {
+                let Some(lane) = self.lane(argument) else {
+                    return true;
+                };
+                if self.printing() || !lane.loaded || self.afc_busy.contains_key(argument) {
+                    return true;
+                }
+                let lane_arg = gcode_arg(argument);
+                self.run_lane_command(
+                    ui,
+                    argument,
+                    "unload",
+                    format!("TOOL_UNLOAD LANE={lane_arg}"),
+                );
             }
             "afc-edit" => {
                 if let Some(lane) = self.lane(argument)
@@ -779,6 +798,10 @@ impl AfcSimulation {
                         lane.tool_loaded = false;
                     }
                     self.lanes[index].tool_loaded = true;
+                    delay = Some(Duration::from_secs(2));
+                }
+                ("TOOL_UNLOAD", Some(index)) => {
+                    self.lanes[index].tool_loaded = false;
                     delay = Some(Duration::from_secs(2));
                 }
                 ("LANE_UNLOAD", Some(index)) => {

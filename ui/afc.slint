@@ -4,13 +4,15 @@ import { I18n } from "i18n.slint";
 import { ScrollView } from "std-widgets.slint";
 import { Icons } from "icons.slint";
 import { BusyCircle, Palette, Row, Label, Mdi, Tile } from "widgets.slint";
-import { Motion, Wipe } from "motion.slint";
+import { FrameGate, Motion, Wipe } from "motion.slint";
 
 export struct Lane {
     name: string,
     // Material, or "Empty" without filament.
     material: string,
     weight: string,
+    // Remaining filament as a share of a 1 kg spool (0..1); -1 when the weight is unknown.
+    fill: float,
     // Lane color; grey (#434343) without filament.
     color: color,
     // Readable text color on `color`, and the tint behind the action buttons.
@@ -80,6 +82,40 @@ component LaneChip inherits Rectangle {
     }
 }
 
+// Fill level in a lane card's background: shades the used-up part above the remaining
+// filament, so the card's full color shows how much is left. The level spans the card
+// between its top and bottom bars (`inset-top`, `inset-bottom`). Place it first in the card.
+component FillShade inherits Rectangle {
+    // Remaining share (0..1); negative hides the shade.
+    in property <float> fill;
+    in property <color> ink;
+    in property <length> card-height;
+    in property <length> inset-top;
+    in property <length> inset-bottom;
+    private property <length> area: root.card-height - root.inset-top - root.inset-bottom;
+    y: root.inset-top;
+    height: root.fill >= 0 ? root.area * (1 - min(1, root.fill)) : 0px;
+    // Darken rather than fade, so the lane's text color stays readable on it.
+    background: #00000059;
+    animate height { duration: Motion.tab; easing: ease-out; }
+    // Edge at the fill level, visible on dark spools too. Hidden while it would touch
+    // a bar or run into the card's rounded bottom corners.
+    if root.height >= 4px && root.area - root.height >= (root.inset-bottom > 0 ? 2px : 12px): Rectangle {
+        y: parent.height - self.height;
+        height: 2px;
+        background: root.ink.transparentize(65%);
+    }
+}
+
+// Loaded/selected outline drawn over the card, so the fill shade can't dim it and
+// unselected cards get no border (a transparent one shows the background as a rim).
+component CardOutline inherits Rectangle {
+    in property <bool> shown;
+    border-radius: 12px;
+    border-width: root.shown ? 2px : 0px;
+    border-color: Palette.accent;
+}
+
 component LaneAction inherits Tile {
     in property <Lane> lane;
     in property <bool> working;
@@ -88,7 +124,7 @@ component LaneAction inherits Tile {
     border-radius: 0px;
     min-width: 0px;
     icon-size: 24px;
-    if root.working: BusyCircle { width: 22px; height: 22px; ink: root.lane.ink; }
+    if root.working: BusyCircle { width: 22px; height: 22px; ink: root.ink; }
 }
 
 // Tune > Filament: one tall bar per lane of the selected unit, units on the right.
@@ -134,10 +170,16 @@ export component AfcPanel inherits HorizontalLayout {
             for lane in root.lanes: Rectangle {
                 width: 112px;
                 border-radius: 12px;
-                border-width: 2px;
-                border-color: lane.loaded ? Palette.accent : transparent;
                 background: lane.color;
                 clip: true;
+
+                FillShade {
+                    fill: lane.has-filament ? lane.fill : -1;
+                    ink: lane.ink;
+                    card-height: parent.height;
+                    inset-top: 48px;
+                    inset-bottom: 48px;
+                }
 
                 if lane.has-filament: Rectangle {
                     y: 0px;
@@ -181,7 +223,7 @@ export component AfcPanel inherits HorizontalLayout {
                     }
                 }
 
-                if lane.has-filament: Rectangle {
+                if lane.has-filament && !lane.loaded: Rectangle {
                     y: parent.height - self.height;
                     height: 48px;
                     background: lane.overlay;
@@ -190,18 +232,33 @@ export component AfcPanel inherits HorizontalLayout {
                             lane: lane;
                             icon: lane.busy == "eject" ? "" : Icons.eject;
                             working: lane.busy == "eject";
-                            enabled: !root.printing && !lane.loaded && lane.busy == "";
+                            enabled: !root.printing && lane.busy == "";
                             clicked => { root.action("afc-unload", lane.name); }
                         }
                         LaneAction {
                             lane: lane;
                             icon: lane.busy == "load" ? "" : Icons.tray-arrow-down;
                             working: lane.busy == "load";
-                            enabled: !root.printing && !lane.loaded && lane.busy == "";
+                            enabled: !root.printing && lane.busy == "";
                             clicked => { root.action("afc-load", lane.name); }
                         }
                     }
                 }
+                // Loaded into the toolhead: one clear unload button in the primary color.
+                if lane.loaded: LaneAction {
+                    y: parent.height - self.height;
+                    height: 48px;
+                    lane: lane;
+                    fill: Palette.accent;
+                    ink: #ffffff;
+                    icon: lane.busy == "unload" ? "" : Icons.eject;
+                    label: lane.busy == "unload" ? "" : I18n.text("unload");
+                    working: lane.busy == "unload";
+                    enabled: !root.printing && lane.busy == "";
+                    clicked => { root.action("afc-tool-unload", lane.name); }
+                }
+
+                CardOutline { shown: lane.loaded; }
             }
         }
     }
@@ -214,41 +271,81 @@ export component AfcPanel inherits HorizontalLayout {
     }
 }
 
+// One unit's lanes as small colored pills, centered in the strip.
+component LanePills inherits HorizontalLayout {
+    in property <AfcUnit> unit;
+    in property <length> available-width;
+    padding-left: 8px;
+    padding-right: 8px;
+    spacing: 4px;
+    alignment: center;
+    for lane in root.unit.lanes: Rectangle {
+        width: min(8px, (root.available-width - 16px) / max(1, root.unit.lanes.length) - 4px);
+        height: 18px;
+        y: (parent.height - self.height) / 2;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: #ffffff14;
+        // Filled from the bottom by the remaining filament; the rest is a dim track.
+        background: lane.has-filament && lane.fill >= 0 ? lane.color.transparentize(70%)
+            : lane.has-filament ? lane.color : #ffffff29;
+        clip: true;
+        if lane.has-filament && lane.fill >= 0: Rectangle {
+            y: parent.height * (1 - lane.fill);
+            height: parent.height * lane.fill;
+            background: lane.color;
+        }
+    }
+}
+
 // Dashboard: the lanes of one unit as small colored pills, rotating through the units
 // every 15 seconds. Tapping opens the unit on Tune > Filament.
 export component AfcStrip inherits Rectangle {
     in property <[AfcUnit]> units;
     callback open(string);
     private property <int> index;
+    // Unit shown before the last rotation; -1 until the first one.
+    private property <int> previous: -1;
     private property <AfcUnit> unit: root.units.length > 0 ? root.units[mod(root.index, root.units.length)] : { name: "" };
+    private property <AfcUnit> previous-unit: root.previous >= 0 && root.units.length > 0 ? root.units[mod(root.previous, root.units.length)] : { name: "" };
     height: 42px;
     background: touch.pressed ? Palette.ink.transparentize(90%) : transparent;
+    clip: true;
 
     Timer {
         interval: 15s;
         running: root.units.length > 1;
-        triggered => { root.index = mod(root.index + 1, root.units.length); }
+        triggered => {
+            root.previous = root.index;
+            root.index = mod(root.index + 1, root.units.length);
+        }
     }
 
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 4px;
-        alignment: center;
-        for lane in root.unit.lanes: Rectangle {
-            width: min(8px, (root.width - 16px) / max(1, root.unit.lanes.length) - 4px);
-            height: 18px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 4px;
-            border-width: 1px;
-            border-color: #ffffff14;
-            background: lane.has-filament ? lane.color : #ffffff29;
+    // Re-created on each rotation: the previous unit's pills slide up and out while
+    // the next unit's slide in from below, like the unit switch on Tune > Filament.
+    for unit-key in [root.index]: Rectangle {
+        private property <bool> moved: gate.started;
+        gate := FrameGate { skip: root.previous < 0; }
+
+        // Ends clipped above the strip; a few pills, so it isn't worth removing.
+        if root.previous >= 0: Rectangle {
+            y: moved ? -parent.height : 0px;
+            width: parent.width;
+            height: parent.height;
+            animate y { duration: Motion.page; easing: ease-in-out; }
+            LanePills { unit: root.previous-unit; available-width: root.width; }
+        }
+        Rectangle {
+            y: moved || root.previous < 0 ? 0px : parent.height;
+            width: parent.width;
+            height: parent.height;
+            animate y { duration: Motion.page; easing: ease-in-out; }
+            LanePills { unit: root.unit; available-width: root.width; }
         }
     }
     touch := TouchArea { clicked => { root.open(root.unit.name); } }
 }
 
-// Lane bar used by the Infinite Spool and lane switch dialogs.
 component LaneChoice inherits Rectangle {
     in property <Lane> lane;
     in property <bool> selected;
@@ -256,11 +353,16 @@ component LaneChoice inherits Rectangle {
     in property <bool> show-map;
     callback clicked;
     border-radius: 12px;
-    border-width: 2px;
-    border-color: root.selected ? Palette.accent : transparent;
     background: root.lane.color;
     opacity: root.locked ? 0.5 : 1;
     clip: true;
+
+    FillShade {
+        fill: root.lane.has-filament ? root.lane.fill : -1;
+        ink: root.lane.ink;
+        card-height: root.height;
+        inset-top: 30px;
+    }
 
     Rectangle {
         y: 0px;
@@ -319,6 +421,7 @@ component LaneChoice inherits Rectangle {
             horizontal-alignment: center;
         }
     }
+    CardOutline { shown: root.selected; }
     TouchArea {
         enabled: !root.locked;
         mouse-cursor: pointer;
@@ -463,12 +566,17 @@ export component AfcLaneDialog inherits Rectangle {
             preview := Rectangle {
                 width: 150px;
                 border-radius: 16px;
-                // Outline keeps dark spools visible on the dark dialog.
-                border-width: 1px;
-                border-color: Palette.ink.transparentize(82%);
                 background: root.lane-color;
                 clip: true;
                 animate background { duration: Motion.tab; }
+
+                // Fill level of a 1 kg spool, like the lane cards.
+                FillShade {
+                    fill: root.weight < 0 ? -1 : root.weight / 1000;
+                    ink: root.lane-ink;
+                    card-height: preview.height;
+                    inset-top: 30px;
+                }
 
                 Rectangle {
                     y: 0px;
@@ -495,21 +603,11 @@ export component AfcLaneDialog inherits Rectangle {
                         horizontal-alignment: center;
                     }
                 }
+                // Outline on top of the shade keeps dark spools visible on the dialog.
                 Rectangle {
-                    x: 14px;
-                    y: parent.height - 22px;
-                    width: parent.width - 28px;
-                    height: 6px;
-                    border-radius: 3px;
-                    background: root.lane-ink.transparentize(75%);
-                    Rectangle {
-                        x: 0px;
-                        width: parent.width * clamp(max(0, root.weight) / 1000, 0, 1);
-                        height: parent.height;
-                        border-radius: 3px;
-                        background: root.lane-ink;
-                        animate width { duration: Motion.tab; easing: ease-out; }
-                    }
+                    border-radius: 16px;
+                    border-width: 1px;
+                    border-color: Palette.ink.transparentize(82%);
                 }
             }
 

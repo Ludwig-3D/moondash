@@ -18,7 +18,7 @@ export global Motion {
 
 // Waits until the content created with it has been drawn once, then reports
 // `started`. Falls back to a timer in case no frame report arrives.
-component FrameGate {
+export component FrameGate {
     out property <bool> started: !Motion.enabled;
     in property <bool> skip;
     private property <int> created-at: -1;

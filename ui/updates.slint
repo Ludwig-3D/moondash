@@ -260,54 +260,56 @@ export component UpdateDetailsDialog inherits Rectangle {
         : root.details.dirty ? Icons.alert-outline
         : root.details.available ? Icons.update : Icons.check-circle-outline;
 
-    background: #0000007a;
+    // Same card as the fan and AFC dialogs: 24px insets, 24px title, no border, and
+    // the button row 8px from the bottom right.
+    background: #00000052;
     TouchArea { clicked => { root.close(); } }
 
     card := Rectangle {
-        width: min(root.width - 32px, 640px);
-        height: min(root.height - 32px, 135px + body.preferred-height);
-        border-radius: 10px;
-        border-width: 1px;
-        border-color: Palette.divider;
+        width: min(root.width - 48px, 640px);
+        height: min(root.height - 24px, 64px + body.preferred-height + 8px + 52px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: 8px;
         background: Palette.surface;
         clip: true;
         TouchArea {}
 
         HorizontalLayout {
-            x: 18px; y: 14px; width: card.width - 36px; height: 46px;
-            spacing: 11px;
+            x: 24px; y: 16px; width: card.width - 48px; height: 36px;
+            spacing: 12px;
+            Mdi { text: Icons.update; width: 28px; font-size: 26px; }
             Label {
                 text: root.details.name;
-                font-size: 23px;
-                font-weight: 600;
+                font-size: 24px;
                 horizontal-stretch: 1;
                 accessible-role: text;
             }
             if card.width >= 370px: Rectangle {
-                height: 30px;
+                height: 26px;
                 width: status-content.preferred-width;
                 cross-axis-self-alignment: center;
-                border-radius: 15px;
+                border-radius: 13px;
                 background: root.status-tone.transparentize(86%);
                 status-content := HorizontalLayout {
-                    padding-left: 9px;
-                    padding-right: 11px;
+                    padding-left: 8px;
+                    padding-right: 10px;
                     spacing: 5px;
-                    Mdi { text: root.status-icon; color: root.status-tone; width: 18px; font-size: 16px; }
-                    Label { text: root.status-text; color: root.status-tone; font-size: 13px; overflow: clip; }
+                    Mdi { text: root.status-icon; color: root.status-tone; width: 16px; font-size: 15px; }
+                    Label { text: root.status-text; color: root.status-tone; font-size: 13px; font-weight: 600; overflow: clip; }
                 }
             }
         }
 
         ScrollView {
-            x: 18px; y: 72px;
-            width: card.width - 36px;
-            height: card.height - 135px;
+            x: 24px; y: 64px;
+            width: card.width - 48px;
+            height: card.height - 64px - 52px;
             content-height: body.preferred-height;
             horizontal-scrollbar-policy: always-off;
             mouse-drag-pan-enabled: true;
             body := VerticalLayout {
-                width: card.width - 44px;
+                width: card.width - 56px;
                 height: self.preferred-height;
                 spacing: 13px;
                 if card.width < 370px: UpdateDetailHeading {
@@ -371,19 +373,16 @@ export component UpdateDetailsDialog inherits Rectangle {
             }
         }
 
-        Rectangle {
-            x: 18px; y: card.height - 52px;
-            width: card.width - 36px; height: 1px;
-            background: Palette.divider;
-        }
-        Tile {
-            x: card.width - self.width - 8px;
-            y: card.height - self.height - 8px;
-            width: I18n.german ? 99px : 78px; height: 36px;
-            label: I18n.text("close");
-            fill: Palette.accent.transparentize(86%);
-            ink: Palette.accent;
-            clicked => { root.close(); }
+        HorizontalLayout {
+            x: 8px; y: card.height - self.height - 8px;
+            width: card.width - 16px; height: 36px;
+            alignment: end;
+            Tile {
+                width: I18n.german ? 99px : 78px;
+                label: I18n.text("close");
+                fill: transparent;
+                clicked => { root.close(); }
+            }
         }
     }
 }

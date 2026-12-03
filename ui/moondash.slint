@@ -1112,9 +1112,16 @@ export component Moondash inherits Window {
                             clicked => { root.dialog-close(); }
                         }
                         if root.dialog-mode != "info" && root.dialog-mode != "menu": Tile {
-                            min-width: 68px;
+                            // Fit the label: Tile's own size ignores it, and German
+                            // labels like "Aktualisieren" are wider than the minimum.
+                            min-width: max(68px, confirm-label-width.preferred-width + 16px);
                             height: 36px;
                             label: root.dialog-confirm-label;
+                            confirm-label-width := Text {
+                                text: root.dialog-confirm-label;
+                                font-size: 14px;
+                                visible: false;
+                            }
                             fill: (root.dialog-danger ? Palette.error : Palette.accent).transparentize(86%);
                             ink: root.dialog-danger ? Palette.error : Palette.accent;
                             clicked => { root.dialog-submit(root.dialog-value, false); }

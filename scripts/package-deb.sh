@@ -36,10 +36,15 @@ Type=Application
 Categories=Utility;
 DESKTOP
 
+# Installed size in KiB, which apt shows as the disk space used or freed; dpkg-deb
+# doesn't fill it in itself.
+installed_size=$(du -sk --exclude=DEBIAN "$stage" | cut -f1)
+
 cat > "$stage/DEBIAN/control" <<CONTROL
 Package: moondash
 Version: ${version}
 Architecture: ${arch}
+Installed-Size: ${installed_size}
 Maintainer: Ludwig-3D
 Section: utils
 Priority: optional

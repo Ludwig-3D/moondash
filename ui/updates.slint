@@ -15,6 +15,8 @@ export struct UpdateService {
 }
 
 export struct UpdateDetails {
+    // update_manager key, for the "update-confirm" action.
+    key: string,
     name: string,
     system: bool,
     available: bool,
@@ -208,20 +210,31 @@ export component UpdatesPanel inherits Rectangle {
     }
 }
 
-component UpdateVersion inherits VerticalLayout {
+// One version as a tile; the available version is tinted in the accent color.
+// Equal shares of the row (preferred width 0), so both tiles line up.
+component UpdateVersion inherits Rectangle {
     in property <string> caption;
     in property <string> version;
     in property <bool> highlighted;
     horizontal-stretch: 1;
-    alignment: center;
-    spacing: 4px;
-    Label { text: root.caption; color: Palette.muted; font-size: 12px; }
-    Label {
-        text: root.version;
-        color: root.highlighted ? Palette.accent : Palette.ink;
-        font-size: 17px;
-        font-weight: 600;
-        wrap: char-wrap;
+    preferred-width: 0px;
+    border-radius: 7px;
+    background: root.highlighted ? Palette.accent.transparentize(88%) : Palette.raised;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 4px;
+        Label {
+            text: root.caption;
+            color: root.highlighted ? Palette.accent : Palette.muted;
+            font-size: 12px;
+        }
+        Label {
+            text: root.version;
+            color: root.highlighted ? Palette.accent : Palette.ink;
+            font-size: 17px;
+            font-weight: 600;
+            wrap: char-wrap;
+        }
     }
 }
 
@@ -250,7 +263,11 @@ component UpdateDetailRow inherits VerticalLayout {
 
 export component UpdateDetailsDialog inherits Rectangle {
     in property <UpdateDetails> details;
+    // Asks to install the update: Cancel and Update instead of Close (Rust leaves out
+    // the warnings then).
+    in property <bool> confirm;
     callback close();
+    callback confirmed();
     private property <color> status-tone: !root.details.valid ? Palette.error
         : root.details.dirty ? Palette.warning : root.details.available ? Palette.accent : Palette.success;
     private property <string> status-text: !root.details.valid ? I18n.text("update_unavailable")
@@ -317,24 +334,21 @@ export component UpdateDetailsDialog inherits Rectangle {
                     icon: root.status-icon;
                     tone: root.status-tone;
                 }
-                if !root.details.system: Rectangle {
-                    border-radius: 7px;
-                    background: Palette.raised;
-                    HorizontalLayout {
-                        padding: 12px;
-                        spacing: 10px;
-                        UpdateVersion { caption: I18n.text("update_installed"); version: root.details.current; }
-                        if root.details.remote != "": Mdi {
-                            text: Icons.arrow-right;
-                            color: Palette.muted;
-                            width: 24px;
-                            font-size: 18px;
-                        }
-                        if root.details.remote != "": UpdateVersion {
-                            caption: I18n.text("update_available_version");
-                            version: root.details.remote;
-                            highlighted: true;
-                        }
+                if !root.details.system: HorizontalLayout {
+                    spacing: 8px;
+                    UpdateVersion { caption: I18n.text("update_installed"); version: root.details.current; }
+                    if root.details.remote != "": Mdi {
+                        text: Icons.arrow-right;
+                        color: Palette.muted;
+                        width: 20px;
+                        font-size: 18px;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                    if root.details.remote != "": UpdateVersion {
+                        caption: I18n.text("update_available_version");
+                        version: root.details.remote;
+                        highlighted: true;
                     }
                 }
                 if root.details.error != "": VerticalLayout {
@@ -377,11 +391,20 @@ export component UpdateDetailsDialog inherits Rectangle {
             x: 8px; y: card.height - self.height - 8px;
             width: card.width - 16px; height: 36px;
             alignment: end;
+            spacing: 8px;
             Tile {
                 width: I18n.german ? 99px : 78px;
-                label: I18n.text("close");
+                label: I18n.text(root.confirm ? "cancel" : "close");
                 fill: transparent;
                 clicked => { root.close(); }
+            }
+            if root.confirm: Tile {
+                width: max(78px, update-label.preferred-width + 16px);
+                label: I18n.text("update");
+                fill: Palette.accent.transparentize(86%);
+                ink: Palette.accent;
+                clicked => { root.confirmed(); }
+                update-label := Text { text: I18n.text("update"); font-size: 14px; visible: false; }
             }
         }
     }

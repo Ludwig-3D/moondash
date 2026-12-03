@@ -669,11 +669,13 @@ export component Moondash inherits Window {
         }
     }
 
-    if root.update-dialog == "info": FadeIn {
+    if root.update-dialog == "info" || root.update-dialog == "confirm": FadeIn {
         from-y: 12px;
         UpdateDetailsDialog {
             details: root.update-details;
+            confirm: root.update-dialog == "confirm";
             close => { root.action("update-close", ""); }
+            confirmed => { root.action("update-confirm", root.update-details.key); }
         }
     }
 

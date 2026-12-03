@@ -1727,13 +1727,16 @@ impl State {
         }
     }
 
-    fn show_update_info(&self, ui: &Moondash, key: &str) {
+    /// Details of one service; with `confirm` it asks to install the update instead,
+    /// showing the same details without the warnings.
+    fn show_update_info(&self, ui: &Moondash, key: &str, confirm: bool) {
         let Some(service) = self.updates["version_info"].get(key) else {
             return;
         };
         let mut seen_warnings = HashSet::new();
         let error = updates::text(service, "last_error").unwrap_or_default();
         let warnings = updates::warnings(service)
+            .filter(|_| !confirm)
             .filter(|warning| *warning != error && seen_warnings.insert(*warning))
             .map(Into::into)
             .collect::<Vec<SharedString>>();
@@ -1743,6 +1746,7 @@ impl State {
         let system = updates::is_system(service);
         let available = updates::available(service);
         ui.set_update_details(UpdateDetails {
+            key: key.into(),
             name: updates::name(key, service).into(),
             system,
             available,
@@ -1758,7 +1762,7 @@ impl State {
             packages: ModelRc::new(VecModel::from(packages)),
             error: error.into(),
         });
-        ui.set_update_dialog("info".into());
+        ui.set_update_dialog(if confirm { "confirm" } else { "info" }.into());
     }
 
     fn can_install_update(&self, ui: &Moondash, all: bool, key: &str) -> bool {
@@ -4622,19 +4626,38 @@ impl State {
                 self.dialog(ui, title, argument, "confirm", action, argument);
             }
             "update-refresh" => self.request_updates(ui, UpdateRequest::Refresh),
-            "update-info" => self.show_update_info(ui, argument),
+            "update-info" => self.show_update_info(ui, argument, false),
+            "update" if self.can_install_update(ui, false, argument) => {
+                self.show_update_info(ui, argument, true);
+            }
+            // Confirmed in the details dialog.
+            "update-confirm" if ui.get_update_dialog() == "confirm" => {
+                fade_dialog_out(ui);
+                ui.set_update_dialog("".into());
+                self.install_update(ui, false, argument);
+            }
             "update-dismiss-error" => ui.set_update_error("".into()),
             "update-close" if self.update_request != Some(UpdateRequest::Install) => {
                 fade_dialog_out(ui);
                 ui.set_update_dialog("".into());
             }
-            "update-all" | "update"
-                if self.can_install_update(ui, action == "update-all", argument) =>
-            {
-                let detail = self.updates["version_info"]
-                    .get(argument)
-                    .map(|service| updates::name(argument, service).to_owned())
-                    .unwrap_or_default();
+            "update-all" if self.can_install_update(ui, true, argument) => {
+                // One line per service with its version change.
+                let detail = self
+                    .update_services()
+                    .filter(|(_, service)| updates::installable(service))
+                    .map(|(key, service)| {
+                        let name = updates::name(key, service);
+                        let current = updates::current_version(service);
+                        let remote = updates::remote_version(service);
+                        if updates::is_system(service) || current.is_empty() || remote.is_empty() {
+                            name.to_owned()
+                        } else {
+                            format!("{name}: {current} → {remote}")
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 self.dialog(
                     ui,
                     tr(ui, "install_updates_question"),

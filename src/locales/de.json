@@ -410,5 +410,10 @@
   "wifi_scanning": "WLAN-Netzwerke werden gesucht…",
   "wired": "Kabelgebunden",
   "z_offset": "Z-Offset",
-  "z_tilt": "Z-Neigung"
+  "z_tilt": "Z-Neigung",
+  "dev_network_card": "Netzwerk-Simulation",
+  "dev_network_hint": "Täuscht die Verbindung vor, die der Netzwerk-Button in der Schnellleiste anzeigt. Das echte Netzwerk wird nicht verändert.",
+  "dev_network_real": "Echt",
+  "dev_network_unavailable": "Unbekannt",
+  "network_offline": "Offline"
 }

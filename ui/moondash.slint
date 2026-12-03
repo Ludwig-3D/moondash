@@ -286,6 +286,7 @@ export component Moondash inherits Window {
     in property <[InfoRow]> dev-display-rows;
     in property <bool> dev-simulating;
     in property <bool> dev-simulating-afc;
+    in property <string> dev-network;
     in property <[InfoCard]> dev-cards-right;
     in property <color> picker-selected;
     in property <string> picker-extras-title;
@@ -571,6 +572,7 @@ export component Moondash inherits Window {
                         display-rows: root.dev-display-rows;
                         simulating: root.dev-simulating;
                         simulating-afc: root.dev-simulating-afc;
+                        network-sim: root.dev-network;
                         tab: root.dev-tab;
                         paused: root.dev-paused;
                         afc-available: root.has-afc;

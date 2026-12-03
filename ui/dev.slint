@@ -211,6 +211,61 @@ component SimulationCard inherits Rectangle {
     }
 }
 
+// Fakes network states for the shortcut bar's network button.
+component NetworkSimCard inherits Rectangle {
+    // Simulated state ("" for the real one), as in the "dev-network" action.
+    in property <string> state;
+    callback action(string, string);
+    border-radius: 8px;
+    background: Palette.raised;
+
+    VerticalLayout {
+        padding: 12px;
+        padding-top: 10px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Mdi { text: Icons.wifi; font-size: 20px; width: 22px; color: Palette.accent; }
+            Label { text: I18n.text("dev_network_card"); font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
+        }
+        Rectangle { height: 1px; background: Palette.divider; }
+        Text {
+            text: I18n.text("dev_network_hint");
+            color: Palette.muted;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+        for options in [
+            [
+                { key: "", icon: Icons.restore, label: I18n.text("dev_network_real") },
+                { key: "ethernet", icon: Icons.ethernet, label: "LAN" },
+                { key: "offline", icon: Icons.wifi-strength-off-outline, label: I18n.text("network_offline") },
+                { key: "unavailable", icon: Icons.eye-off-outline, label: I18n.text("dev_network_unavailable") },
+            ],
+            [
+                { key: "wifi-92", icon: Icons.wifi-strength-4, label: "92%" },
+                { key: "wifi-68", icon: Icons.wifi-strength-3, label: "68%" },
+                { key: "wifi-45", icon: Icons.wifi-strength-2, label: "45%" },
+                { key: "wifi-18", icon: Icons.wifi-strength-1, label: "18%" },
+            ],
+        ]: HorizontalLayout {
+            spacing: 6px;
+            for option in options: Tile {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                height: 56px;
+                stacked: true;
+                icon: option.icon;
+                label: option.label;
+                active: root.state == option.key;
+                fill: self.active ? Palette.accent : Palette.surface;
+                clicked => { root.action("dev-network", option.key); }
+            }
+        }
+    }
+}
+
 // Developer page: live JSON dumps of the app and Moonraker state.
 export component DevPanel inherits Rectangle {
     // Pretty-printed JSON, filled in by Rust on the "dev-copy" action.
@@ -223,6 +278,7 @@ export component DevPanel inherits Rectangle {
     in property <[InfoRow]> display-rows;
     in property <bool> simulating;
     in property <bool> simulating-afc;
+    in property <string> network-sim;
     in property <string> tab: "other";
     in property <bool> paused;
     in property <bool> afc-available;
@@ -331,6 +387,7 @@ export component DevPanel inherits Rectangle {
                         spacing: 10px;
                         DisplayCard { rows: root.display-rows; action(name, argument) => { root.action(name, argument); } }
                         SimulationCard { simulating: root.simulating; simulating-afc: root.simulating-afc; action(name, argument) => { root.action(name, argument); } }
+                        NetworkSimCard { state: root.network-sim; action(name, argument) => { root.action(name, argument); } }
                         for card in root.cards-left: InfoCardView { card: card; }
                     }
                     if cards.wide: VerticalLayout {
@@ -345,6 +402,7 @@ export component DevPanel inherits Rectangle {
                         spacing: 10px;
                         DisplayCard { rows: root.display-rows; action(name, argument) => { root.action(name, argument); } }
                         SimulationCard { simulating: root.simulating; simulating-afc: root.simulating-afc; action(name, argument) => { root.action(name, argument); } }
+                        NetworkSimCard { state: root.network-sim; action(name, argument) => { root.action(name, argument); } }
                         for card in root.cards-left: InfoCardView { card: card; }
                         for card in root.cards-right: InfoCardView { card: card; }
                     }

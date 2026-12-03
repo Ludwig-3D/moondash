@@ -410,5 +410,10 @@
   "wifi_scanning": "Scanning for Wi-Fi networks…",
   "wired": "Wired",
   "z_offset": "Z offset",
-  "z_tilt": "Z Tilt"
+  "z_tilt": "Z Tilt",
+  "dev_network_card": "Network simulation",
+  "dev_network_hint": "Fakes the connection shown by the network button in the shortcut bar. The real network is not changed.",
+  "dev_network_real": "Real",
+  "dev_network_unavailable": "Unknown",
+  "network_offline": "Offline"
 }

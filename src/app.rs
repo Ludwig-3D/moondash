@@ -121,6 +121,11 @@ struct State {
     mesh_scene: mesh_view::SceneHandle,
     queue: Value,
     network: Value,
+    /// Connection status for the shortcut bar's network button (Null while unknown),
+    /// when it was last requested, and the dev page's simulated state ("" for real).
+    network_status: Value,
+    network_status_at: Option<Instant>,
+    network_sim: String,
     updates: Value,
     update_request: Option<UpdateRequest>,
     update_log: Rc<VecModel<SharedString>>,
@@ -231,6 +236,9 @@ pub fn start(
         mesh_scene: mesh_scene.clone(),
         queue: Value::Null,
         network: Value::Null,
+        network_status: Value::Null,
+        network_status_at: None,
+        network_sim: String::new(),
         updates: Value::Null,
         update_request: None,
         update_log: Rc::new(VecModel::default()),
@@ -614,6 +622,22 @@ impl State {
         }
         if self.page == "files" && self.online {
             self.load_visible_file_details(ui);
+        }
+        // Network button: a light status check; the network page refreshes everything.
+        if self
+            .network_status_at
+            .is_none_or(|at| at.elapsed() >= Duration::from_secs(10))
+        {
+            self.network_status_at = Some(Instant::now());
+            if (self.page.as_str(), self.tab.as_str()) != ("settings", "network") {
+                let tx = self.background.clone();
+                self.runtime.spawn(async move {
+                    let status = network::get_network_status()
+                        .await
+                        .map(|status| json!(status));
+                    let _ = tx.send(Background::Reply("network-status".into(), status));
+                });
+            }
         }
         if self.refresh_at.elapsed() >= Duration::from_secs(10) {
             self.refresh_at = Instant::now();
@@ -2022,6 +2046,62 @@ impl State {
         }
     }
 
+    fn set_network_status(&mut self, ui: &Moondash, status: Value) {
+        if self.network_status != status {
+            self.network_status = status;
+            self.update_shortcuts(ui);
+        }
+    }
+
+    /// Status shown by the network button: the dev page's simulation or the real one.
+    fn shown_network_status(&self) -> Value {
+        match self.network_sim.as_str() {
+            "" => self.network_status.clone(),
+            "unavailable" => Value::Null,
+            "offline" => json!({"ethernetConnected": false, "wifiConnected": false}),
+            "ethernet" => json!({"ethernetConnected": true, "wifiConnected": false}),
+            wifi => json!({
+                "ethernetConnected": false,
+                "wifiConnected": true,
+                "ssid": "Moondash",
+                "signalPercent": wifi.strip_prefix("wifi-").and_then(|signal| signal.parse::<u8>().ok()),
+            }),
+        }
+    }
+
+    /// Shortcut bar button: ethernet when wired, otherwise Wi-Fi with its signal
+    /// strength; hidden while the status is unknown (e.g. no NetworkManager).
+    fn network_button(&self, ui: &Moondash, ink: slint::Color) -> Option<Row> {
+        let status = self.shown_network_status();
+        if !status.is_object() {
+            return None;
+        }
+        let (title, icon, tone) = if status["ethernetConnected"].as_bool() == Some(true) {
+            ("LAN".to_owned(), "ethernet", ink)
+        } else if status["wifiConnected"].as_bool() == Some(true) {
+            let signal = status["signalPercent"].as_u64();
+            let icon = match signal {
+                Some(80..) => "wifi-strength-4",
+                Some(60..=79) => "wifi-strength-3",
+                Some(40..=59) => "wifi-strength-2",
+                Some(20..=39) => "wifi-strength-1",
+                _ => "wifi-strength-outline",
+            };
+            let title = signal.map_or_else(|| "Wi-Fi".to_owned(), |signal| format!("{signal}%"));
+            (title, icon, ink)
+        } else {
+            (
+                tr(ui, "network_offline").to_owned(),
+                "wifi-strength-off-outline",
+                rgb(0xcf6679),
+            )
+        };
+        let mut button = row(title, "", "open-network", "", tr(ui, "network"));
+        button.icon = icons::glyph(icon);
+        button.tone = tone;
+        Some(button)
+    }
+
     fn update_shortcuts(&self, ui: &Moondash) {
         let ink = if ui.get_dark() {
             slint::Color::from_rgb_u8(255, 255, 255)
@@ -2119,6 +2199,9 @@ impl State {
         speed.tone = ink;
         // AFC lanes are shown below these as the AFC strip, like the Tauri shortcut bar.
         shortcuts.push(speed);
+        if let Some(network) = self.network_button(ui, ink) {
+            shortcuts.push(network);
+        }
 
         let macros: Vec<_> = array(&self.config["shortcutbuttons"])
             .iter()
@@ -4120,6 +4203,13 @@ impl State {
                     self.set_status(ui, self.real_status.clone());
                 }
             }
+            "open-network" => self.navigate(ui, "settings", "network"),
+            // Dev page: fake a network state for the shortcut bar's network button.
+            "dev-network" => {
+                self.network_sim = argument.to_owned();
+                ui.set_dev_network(argument.into());
+                self.update_shortcuts(ui);
+            }
             "dev-afc-insert" => {
                 if let Some(simulation) = self.afc_simulation.borrow_mut().as_mut() {
                     simulation.insert_filament();
@@ -4826,6 +4916,10 @@ impl State {
     }
 
     fn reply(&mut self, ui: &Moondash, tag: &str, reply: Result<Value, String>) {
+        if tag == "network-status" {
+            self.set_network_status(ui, reply.unwrap_or_default());
+            return;
+        }
         if let Some(action) = tag.strip_prefix("network:") {
             self.network_reply(ui, action, reply);
             return;
@@ -5466,6 +5560,7 @@ impl State {
         }
         self.network = result;
         self.update_network_models(ui);
+        self.set_network_status(ui, self.network["status"].clone());
 
         match action {
             "wifi-connect" | "wifi-hidden-password" => {

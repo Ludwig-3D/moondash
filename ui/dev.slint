@@ -272,6 +272,7 @@ export component DevPanel inherits Rectangle {
     in property <bool> simulating;
     in property <bool> simulating-afc;
     in property <string> network-sim;
+    in property <string> power-test;
     in property <string> tab: "other";
     in property <bool> paused;
     in property <bool> force-touch-keyboard;
@@ -335,6 +336,27 @@ export component DevPanel inherits Rectangle {
                             checked: root.force-touch-keyboard;
                             description: I18n.text("dev_force_touch_keyboard");
                             toggled => { root.action("dev-force-touch-keyboard", ""); }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 5px;
+                        Label { text: I18n.text("dev_power_warning_test"); font-weight: 600; }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            for option in [
+                                { key: "live", label: I18n.text("dev_power_warning_live") },
+                                { key: "preview", label: I18n.text("dev_power_warning_preview") },
+                                { key: "pulse", label: I18n.text("dev_power_warning_pulse") },
+                            ]: Tile {
+                                min-width: 0px;
+                                horizontal-stretch: 1;
+                                label: option.label;
+                                active: root.power-test == option.key;
+                                accessible-role: button;
+                                accessible-label: option.label;
+                                accessible-action-default => { self.clicked(); }
+                                clicked => { root.action("dev-power-test", option.key); }
+                            }
                         }
                     }
                     Tile {

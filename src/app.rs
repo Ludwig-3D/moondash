@@ -1,6 +1,7 @@
 mod activity;
 mod afc;
 mod dev;
+mod pi_power;
 mod pin_retry;
 mod stats;
 mod system;
@@ -56,6 +57,7 @@ enum Background {
     Reply(String, Result<Value, String>),
     Image(String, Result<Vec<u8>, String>),
     Sleeping(bool),
+    PiUndervoltage(bool),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -291,6 +293,7 @@ pub fn start(
     ui.set_physical_keyboard(input_idle::has_physical_keyboard());
     state.borrow_mut().load_config(ui, true);
     runtime.spawn(moonraker::run(endpoint_rx, calls_rx, events_tx));
+    runtime.spawn(pi_power::watch(background.clone()));
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
         start_display_watcher(idle_config, manual_sleep, background);
     }
@@ -4274,6 +4277,9 @@ impl State {
                 ui.set_dev_network(argument.into());
                 self.update_shortcuts(ui);
             }
+            "dev-power-test" if matches!(argument, "live" | "preview" | "pulse") => {
+                ui.set_dev_power_test(argument.into());
+            }
             "dev-afc-insert" => {
                 if let Some(simulation) = self.afc_simulation.borrow_mut().as_mut() {
                     simulation.insert_filament();
@@ -5446,6 +5452,14 @@ impl State {
     fn background_event(&mut self, ui: &Moondash, event: Background) {
         match event {
             Background::Reply(tag, result) => self.reply(ui, &tag, result),
+            Background::PiUndervoltage(active) => {
+                if active {
+                    log::warn!(target: "moondash::display", "Raspberry Pi undervoltage detected");
+                } else {
+                    log::info!(target: "moondash::display", "Raspberry Pi undervoltage cleared");
+                }
+                ui.set_pi_undervoltage(active);
+            }
             Background::Sleeping(sleeping) => {
                 log::info!(target: "moondash::display", "sleeping={sleeping}");
                 // Lock while the display is off, so it wakes up on the lock screen.

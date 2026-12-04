@@ -295,6 +295,8 @@ export component Moondash inherits Window {
     in property <bool> dev-simulating;
     in property <bool> dev-simulating-afc;
     in property <string> dev-network;
+    in-out property <string> dev-power-test: "live";
+    in property <bool> pi-undervoltage;
     in property <color> picker-selected;
     in property <string> picker-extras-title;
     in property <[ColorSwatch]> picker-swatches;
@@ -585,6 +587,7 @@ export component Moondash inherits Window {
                         simulating: root.dev-simulating;
                         simulating-afc: root.dev-simulating-afc;
                         network-sim: root.dev-network;
+                        power-test: root.dev-power-test;
                         tab: root.dev-tab;
                         paused: root.dev-paused;
                         force-touch-keyboard: root.force-touch-keyboard;
@@ -1364,6 +1367,24 @@ export component Moondash inherits Window {
         height: root.height;
 
         klipper: root.klipper-starting;
+    }
+
+    Timer {
+        interval: 3s;
+        running: root.dev-power-test == "pulse";
+        triggered => { root.dev-power-test = "live"; }
+    }
+
+    if root.pi-undervoltage || (root.debug && root.dev-power-test != "live"): Mdi {
+        x: root.width - self.width - 8px;
+        y: 8px;
+        width: 34px;
+        height: 34px;
+        text: Icons.flash;
+        font-size: 30px;
+        color: #ffd84a;
+        accessible-role: image;
+        accessible-label: I18n.text("pi_undervoltage");
     }
 
     if root.sleeping: Rectangle {

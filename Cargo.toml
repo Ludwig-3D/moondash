@@ -1,6 +1,6 @@
 [package]
 name = "moondash"
-version = "0.0.11"
+version = "0.0.12"
 description = "Modern Klipper touch interface"
 authors = ["tludwigdev"]
 edition = "2024"

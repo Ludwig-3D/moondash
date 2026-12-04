@@ -311,7 +311,6 @@
   "renderer_auto": "Automatic (OpenGL)",
   "renderer_forced_by_argument": "The renderer is fixed by the --renderer start option; the setting applies once it is removed.",
   "renderer_software": "Software",
-  "renderer_vulkan": "Vulkan (experimental)",
   "reprint": "Reprint",
   "reset": "Reset",
   "reset_speed_to_100": "Reset speed to 100%",

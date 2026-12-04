@@ -49,7 +49,7 @@ Maintainer: Ludwig-3D
 Section: utils
 Priority: optional
 Depends: libc6, libgcc-s1, libfontconfig1, libwayland-client0, libxkbcommon0
-Recommends: fonts-dejavu-core, libvulkan1, mesa-vulkan-drivers, libegl1, libgl1-mesa-dri
+Recommends: fonts-dejavu-core, libegl1, libgl1-mesa-dri
 Description: Native touchscreen interface for Klipper and Moonraker
 CONTROL
 

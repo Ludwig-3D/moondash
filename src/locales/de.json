@@ -311,7 +311,6 @@
   "renderer_auto": "Automatisch (OpenGL)",
   "renderer_forced_by_argument": "Der Renderer ist über die Startoption --renderer festgelegt; die Einstellung greift, sobald sie entfernt wird.",
   "renderer_software": "Software",
-  "renderer_vulkan": "Vulkan (experimentell)",
   "reprint": "Erneut drucken",
   "reset": "Zurücksetzen",
   "reset_speed_to_100": "Geschwindigkeit auf 100 % zurücksetzen",

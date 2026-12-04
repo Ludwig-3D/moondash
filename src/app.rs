@@ -4233,7 +4233,7 @@ impl State {
                     self.change_setting(ui, path, &format!("{:.2}", percent as f64 / 100.));
                 }
             }
-            "config-renderer" if matches!(argument, "auto" | "vulkan" | "software") => {
+            "config-renderer" if matches!(argument, "auto" | "software") => {
                 if let Err(error) = self.save_setting(ui, "system.renderer", argument) {
                     ui.set_message(error.into());
                     return;

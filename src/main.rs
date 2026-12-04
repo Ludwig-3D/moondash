@@ -55,7 +55,7 @@ fn options() -> Result<Option<Options>, String> {
         match key.as_str() {
             "-h" | "--help" => {
                 println!(
-                    "Moondash {}\n\nUsage: moondash [--fullscreen] [--app-config PATH] [--renderer vulkan|opengl|software]\n\nBy default Moondash uses the renderer from the settings (system.renderer:\nauto = OpenGL, vulkan, or software) and falls back to the next one if it fails.\n--renderer forces one renderer without fallback.",
+                    "Moondash {}\n\nUsage: moondash [--fullscreen] [--app-config PATH] [--renderer opengl|software]\n\nBy default Moondash uses the renderer from the settings (system.renderer:\nauto = OpenGL, or software) and falls back to software if OpenGL fails.\n--renderer forces one renderer without fallback.",
                     version::current_version()
                 );
                 return Ok(None);
@@ -77,11 +77,15 @@ fn options() -> Result<Option<Options>, String> {
                 let name: std::ffi::OsString = value
                     .map(Into::into)
                     .or_else(|| args.next())
-                    .ok_or("--renderer requires vulkan, opengl, or software")?;
-                options.renderer = Some(
-                    Renderer::parse(&name.to_string_lossy())
-                        .ok_or("--renderer requires vulkan, opengl, or software")?,
-                );
+                    .ok_or("--renderer requires opengl or software")?;
+                let name = name.to_string_lossy();
+                options.renderer = Some(if name == "vulkan" {
+                    // Vulkan support was removed; keep old autostart lines working.
+                    eprintln!("--renderer vulkan is no longer supported, using opengl");
+                    Renderer::OpenGl
+                } else {
+                    Renderer::parse(&name).ok_or("--renderer requires opengl or software")?
+                });
             }
             _ => return Err(format!("Unknown argument {key}. See --help.")),
         }

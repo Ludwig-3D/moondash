@@ -62,8 +62,6 @@ install_packages() {
   sudo apt-get -y install --no-install-recommends \
     labwc \
     dbus-user-session \
-    libvulkan1 \
-    mesa-vulkan-drivers \
     fonts-dejavu-core \
     libgl1-mesa-dri \
     libegl1 \

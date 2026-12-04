@@ -44,8 +44,6 @@ const ENVIRONMENT: &[&str] = &[
     "DISPLAY",
     "WINIT_UNIX_BACKEND",
     "SLINT_BACKEND",
-    "WGPU_BACKEND",
-    "WGPU_ADAPTER_NAME",
     "__GLX_VENDOR_LIBRARY_NAME",
     "__EGL_VENDOR_LIBRARY_FILENAMES",
     "LIBGL_ALWAYS_SOFTWARE",
@@ -356,7 +354,6 @@ pub(super) fn cards(report: &Value) -> Vec<InfoCard> {
         (
             "Active".to_owned(),
             match renderer["active"].as_str() {
-                Some("vulkan") => "Vulkan".to_owned(),
                 Some("opengl") => "OpenGL".to_owned(),
                 Some("software") => "Software".to_owned(),
                 _ => display(&renderer["active"]),
@@ -390,18 +387,6 @@ pub(super) fn cards(report: &Value) -> Vec<InfoCard> {
                 ("GPU", "renderer"),
                 ("Version", "version"),
                 ("Shading language", "shadingLanguage"),
-            ],
-        ),
-        Some("WGPU") => rows(
-            graphics,
-            &[
-                ("Graphics API", "backend"),
-                ("GPU", "adapter"),
-                ("Device type", "deviceType"),
-                ("Driver", "driver"),
-                ("Driver info", "driverInfo"),
-                ("Vendor ID", "vendorId"),
-                ("Device ID", "deviceId"),
             ],
         ),
         _ if renderer["active"] == "software" => {

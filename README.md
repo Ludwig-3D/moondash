@@ -25,11 +25,10 @@ as `moondash_logo.png`, `.webp`, `.jpg`, or `.gif`.
 English and German interface strings live in `src/locales/en.json` and
 `src/locales/de.json`. Both Slint and Rust use these catalogs.
 
-At startup Moondash tries **Vulkan → OpenGL → software**. The GPU candidates use
-Slint's FemtoVG renderer. The last candidate uses Slint's software renderer.
-Startup logs report the renderer used. To force a particular renderer while
-diagnosing a device, pass `--renderer vulkan`, `--renderer opengl`, or
-`--renderer software`.
+Moondash renders with **OpenGL** (Slint's FemtoVG renderer) and falls back to
+Slint's software renderer if OpenGL fails. Settings can force the software
+renderer. Startup logs report the renderer used. To force a particular renderer
+while diagnosing a device, pass `--renderer opengl` or `--renderer software`.
 
 ## Logs
 

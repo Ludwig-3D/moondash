@@ -5,27 +5,12 @@ use std::{ffi::CStr, num::NonZeroU32};
 
 const WIDTH: u32 = 760;
 const HEIGHT: u32 = 412;
-const DEPTH_FORMAT: slint::wgpu_30::wgpu::TextureFormat =
-    slint::wgpu_30::wgpu::TextureFormat::Depth24Plus;
 
+/// Draws the 3D mesh with Slint's OpenGL context into a texture shown as an image.
 pub struct GpuRenderer {
-    backend: Option<Backend>,
+    backend: Option<OpenGlRenderer>,
     last_revision: Option<u64>,
     first_draw_logged: bool,
-}
-
-enum Backend {
-    OpenGl(OpenGlRenderer),
-    Wgpu(WgpuRenderer),
-}
-
-impl Backend {
-    fn device_label(&self) -> &str {
-        match self {
-            Self::OpenGl(renderer) => renderer.device_label(),
-            Self::Wgpu(renderer) => &renderer.device_label,
-        }
-    }
 }
 
 impl Default for GpuRenderer {
@@ -63,16 +48,7 @@ impl GpuRenderer {
         let initialized = match graphics_api {
             slint::GraphicsAPI::NativeOpenGL { get_proc_address } => unsafe {
                 OpenGlRenderer::new(*get_proc_address)
-                    .map(|(renderer, image)| (Backend::OpenGl(renderer), image))
             },
-            #[allow(unreachable_patterns)]
-            slint::GraphicsAPI::WGPU30 {
-                instance,
-                device,
-                queue,
-                ..
-            } => WgpuRenderer::new(instance, device, queue)
-                .map(|(renderer, image)| (Backend::Wgpu(renderer), image)),
             _ => Err("Slint provided an unsupported graphics context".into()),
         };
 
@@ -111,36 +87,19 @@ impl GpuRenderer {
             self.last_revision = Some(revision);
             return;
         };
-        let result = match backend {
-            Backend::OpenGl(renderer) => renderer.render(&geometry),
-            Backend::Wgpu(renderer) => renderer.render(&geometry),
-        };
+        let result = backend.render(&geometry);
         let vertex_counts = (geometry.triangles.len(), geometry.strokes.len());
         match result {
             Ok(()) => {
                 self.last_revision = Some(revision);
                 if !self.first_draw_logged {
-                    match backend {
-                        Backend::OpenGl(renderer) => {
-                            renderer.finish();
-                            log::info!(
-                                "first GPU mesh draw completed ({} surface vertices, {} grid/axis vertices) on {}",
-                                vertex_counts.0,
-                                vertex_counts.1,
-                                renderer.device_label()
-                            );
-                        }
-                        Backend::Wgpu(renderer) => {
-                            let device_label = renderer.device_label.clone();
-                            let vertex_counts = vertex_counts;
-                            renderer.queue.on_submitted_work_done(move || {
-                                log::info!("first GPU mesh draw completed ({} surface vertices, {} grid/axis vertices) on {device_label}",
-                                    vertex_counts.0,
-                                    vertex_counts.1
-                                );
-                            });
-                        }
-                    }
+                    backend.finish();
+                    log::info!(
+                        "first GPU mesh draw completed ({} surface vertices, {} grid/axis vertices) on {}",
+                        vertex_counts.0,
+                        vertex_counts.1,
+                        backend.device_label()
+                    );
                     self.first_draw_logged = true;
                 }
             }
@@ -152,7 +111,7 @@ impl GpuRenderer {
     }
 
     fn teardown(&mut self, ui: &slint::Weak<crate::Moondash>) {
-        if let Some(Backend::OpenGl(renderer)) = &mut self.backend {
+        if let Some(renderer) = &mut self.backend {
             unsafe { renderer.destroy() };
         }
         self.backend = None;
@@ -181,232 +140,6 @@ fn is_software_renderer(name: &str) -> bool {
 
 fn vertex_bytes(vertices: &[GpuVertex]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(vertices.as_ptr().cast(), std::mem::size_of_val(vertices)) }
-}
-
-struct WgpuRenderer {
-    device: slint::wgpu_30::wgpu::Device,
-    queue: slint::wgpu_30::wgpu::Queue,
-    device_label: String,
-    color: slint::wgpu_30::wgpu::TextureView,
-    depth: slint::wgpu_30::wgpu::TextureView,
-    triangles: slint::wgpu_30::wgpu::RenderPipeline,
-    lines: slint::wgpu_30::wgpu::RenderPipeline,
-}
-
-impl WgpuRenderer {
-    fn new(
-        instance: &slint::wgpu_30::wgpu::Instance,
-        device: &slint::wgpu_30::wgpu::Device,
-        queue: &slint::wgpu_30::wgpu::Queue,
-    ) -> Result<(Self, slint::Image), String> {
-        use slint::wgpu_30::wgpu;
-
-        let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
-        let hardware_adapters = adapters
-            .iter()
-            .map(|adapter| adapter.get_info())
-            .filter(|info| {
-                info.device_type != wgpu::DeviceType::Cpu && !is_software_renderer(&info.name)
-            })
-            .map(|info| info.name)
-            .collect::<Vec<_>>();
-        if hardware_adapters.is_empty() {
-            return Err("no hardware Vulkan adapter is available".into());
-        }
-        let device_label = format!(
-            "Slint's active WGPU device; hardware Vulkan adapter(s) available: {}",
-            hardware_adapters.join(", ")
-        );
-
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Moondash 3D bed mesh"),
-            size: wgpu::Extent3d {
-                width: WIDTH,
-                height: HEIGHT,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let color = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let image = slint::Image::try_from(texture)
-            .map_err(|error| format!("could not import Vulkan texture: {error:?}"))?;
-        let depth_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Moondash 3D bed mesh depth"),
-            size: wgpu::Extent3d {
-                width: WIDTH,
-                height: HEIGHT,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-        let depth = depth_texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Moondash bed mesh shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                r#"
-struct VertexInput {
-    @location(0) position: vec3<f32>,
-    @location(1) color: vec4<f32>,
-};
-
-struct VertexOutput {
-    @builtin(position) position: vec4<f32>,
-    @location(0) color: vec4<f32>,
-};
-
-@vertex
-fn vs_main(input: VertexInput) -> VertexOutput {
-    var output: VertexOutput;
-    output.position = vec4<f32>(input.position, 1.0);
-    output.color = input.color;
-    return output;
-}
-
-@fragment
-fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(input.color.rgb * input.color.a, input.color.a);
-}
-"#
-                .into(),
-            ),
-        });
-        let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4];
-        let buffers = [Some(wgpu::VertexBufferLayout {
-            array_stride: size_of::<GpuVertex>() as wgpu::BufferAddress,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &attributes,
-        })];
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Moondash bed mesh pipeline layout"),
-            bind_group_layouts: &[],
-            immediate_size: 0,
-        });
-        let pipeline = |topology| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("Moondash bed mesh pipeline"),
-                layout: Some(&layout),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    compilation_options: Default::default(),
-                    buffers: &buffers,
-                },
-                primitive: wgpu::PrimitiveState {
-                    topology,
-                    ..Default::default()
-                },
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: wgpu::TextureFormat::Rgba8Unorm,
-                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
-        let triangles = pipeline(wgpu::PrimitiveTopology::TriangleList);
-        let lines = pipeline(wgpu::PrimitiveTopology::TriangleList);
-
-        Ok((
-            Self {
-                device: device.clone(),
-                queue: queue.clone(),
-                device_label,
-                color,
-                depth,
-                triangles,
-                lines,
-            },
-            image,
-        ))
-    }
-
-    fn render(&mut self, geometry: &MeshGeometry) -> Result<(), String> {
-        use slint::wgpu_30::wgpu;
-        use wgpu::util::DeviceExt;
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("Moondash bed mesh render"),
-            });
-        let triangle_buffer = (!geometry.triangles.is_empty()).then(|| {
-            self.device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("Moondash bed mesh triangles"),
-                    contents: vertex_bytes(&geometry.triangles),
-                    usage: wgpu::BufferUsages::VERTEX,
-                })
-        });
-        let line_buffer = (!geometry.strokes.is_empty()).then(|| {
-            self.device
-                .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("Moondash bed mesh strokes"),
-                    contents: vertex_bytes(&geometry.strokes),
-                    usage: wgpu::BufferUsages::VERTEX,
-                })
-        });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Moondash bed mesh render pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &self.color,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.),
-                        store: wgpu::StoreOp::Store,
-                    }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            if let Some(buffer) = triangle_buffer {
-                pass.set_pipeline(&self.triangles);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..geometry.triangles.len() as u32, 0..1);
-            }
-            if let Some(buffer) = line_buffer {
-                pass.set_pipeline(&self.lines);
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..geometry.strokes.len() as u32, 0..1);
-            }
-        }
-        self.queue.submit([encoder.finish()]);
-        Ok(())
-    }
 }
 
 struct OpenGlRenderer {
@@ -537,7 +270,7 @@ impl OpenGlRenderer {
         }
         let vertex_array = unsafe { gl.create_vertex_array() }?;
         let vertex_buffer = unsafe { gl.create_buffer() }?;
-        // OpenGL framebuffers start at the bottom row, unlike WGPU textures, so tell
+        // OpenGL framebuffers start at the bottom row, unlike Slint's images, so tell
         // Slint to flip the image; otherwise the mesh shows upside down.
         let imported_texture = unsafe {
             slint::BorrowedOpenGLTextureBuilder::new_gl_2d_rgba_texture(

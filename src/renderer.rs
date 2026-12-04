@@ -96,20 +96,6 @@ fn record_graphics_api(api: &slint::GraphicsAPI) {
                 "shadingLanguage": read(glow::SHADING_LANGUAGE_VERSION),
             })
         }
-        #[allow(unreachable_patterns)]
-        slint::GraphicsAPI::WGPU30 { device, .. } => {
-            let adapter = device.adapter_info();
-            json!({
-                "api": "WGPU",
-                "backend": format!("{:?}", adapter.backend),
-                "adapter": adapter.name,
-                "deviceType": format!("{:?}", adapter.device_type),
-                "vendorId": format!("{:#06x}", adapter.vendor),
-                "deviceId": format!("{:#06x}", adapter.device),
-                "driver": adapter.driver,
-                "driverInfo": adapter.driver_info,
-            })
-        }
         _ => json!({"api": "unknown"}),
     };
     if let Ok(mut graphics) = GRAPHICS.lock() {
@@ -124,7 +110,6 @@ pub fn report() -> Value {
         report.insert(
             "slintRenderer".into(),
             json!(match renderer {
-                Renderer::Vulkan => "femtovg-wgpu",
                 Renderer::OpenGl => "femtovg",
                 Renderer::Software => "software",
             }),
@@ -144,7 +129,6 @@ pub fn report() -> Value {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Renderer {
-    Vulkan,
     OpenGl,
     Software,
 }
@@ -152,7 +136,6 @@ pub enum Renderer {
 impl Renderer {
     pub fn parse(value: &str) -> Option<Self> {
         match value {
-            "vulkan" => Some(Self::Vulkan),
             "opengl" => Some(Self::OpenGl),
             "software" => Some(Self::Software),
             _ => None,
@@ -161,19 +144,16 @@ impl Renderer {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Vulkan => "vulkan",
             Self::OpenGl => "opengl",
             Self::Software => "software",
         }
     }
 
     /// Renderer chosen in the settings (`system.renderer`): OpenGL unless the user
-    /// opted into Vulkan or forced software rendering. Vulkan is opt-in because
-    /// some drivers report success and still render garbage (the Pi 4's v3dv draws
-    /// nested rounded clips without content), which the runtime fallback can't detect.
+    /// forced software rendering. Anything else, including "vulkan" from older
+    /// versions, means OpenGL.
     pub fn from_setting(config: &Value) -> Self {
         match config["system"]["renderer"].as_str() {
-            Some("vulkan") => Self::Vulkan,
             Some("software") => Self::Software,
             _ => Self::OpenGl,
         }
@@ -182,7 +162,6 @@ impl Renderer {
     /// Value of `system.renderer` that selects this renderer.
     pub fn setting_name(self) -> &'static str {
         match self {
-            Self::Vulkan => "vulkan",
             Self::OpenGl => "auto",
             Self::Software => "software",
         }
@@ -190,7 +169,6 @@ impl Renderer {
 
     pub fn next(self) -> Option<Self> {
         match self {
-            Self::Vulkan => Some(Self::OpenGl),
             Self::OpenGl => Some(Self::Software),
             Self::Software => None,
         }
@@ -217,10 +195,6 @@ impl Renderer {
             });
 
         match self {
-            Self::Vulkan => backend
-                .renderer_name("femtovg-wgpu".into())
-                .require_vulkan()
-                .select(),
             Self::OpenGl => backend.renderer_name("femtovg".into()).select(),
             Self::Software => backend.renderer_name("software".into()).select(),
         }
@@ -288,9 +262,10 @@ mod tests {
     #[test]
     fn setting_selects_renderer_and_defaults_to_opengl() {
         let with = |value: Value| json!({"system": {"renderer": value}});
+        // Vulkan was removed; old configs fall back to OpenGL.
         assert_eq!(
             Renderer::from_setting(&with(json!("vulkan"))),
-            Renderer::Vulkan
+            Renderer::OpenGl
         );
         assert_eq!(
             Renderer::from_setting(&with(json!("software"))),
@@ -308,7 +283,7 @@ mod tests {
             Renderer::from_setting(&crate::config::default_config()),
             Renderer::OpenGl
         );
-        for renderer in [Renderer::Vulkan, Renderer::OpenGl, Renderer::Software] {
+        for renderer in [Renderer::OpenGl, Renderer::Software] {
             assert_eq!(
                 Renderer::from_setting(&with(json!(renderer.setting_name()))),
                 renderer

@@ -288,6 +288,7 @@ pub fn start(
     ui.set_display_scale_max(config::MAX_DISPLAY_SCALE);
     ui.set_font_scale_min(config::MIN_FONT_SCALE);
     ui.set_font_scale_max(config::MAX_FONT_SCALE);
+    ui.set_physical_keyboard(input_idle::has_physical_keyboard());
     state.borrow_mut().load_config(ui, true);
     runtime.spawn(moonraker::run(endpoint_rx, calls_rx, events_tx));
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
@@ -381,6 +382,10 @@ pub fn start(
         match target.as_str() {
             "shortcut-input" => {
                 ui.set_shortcut_input(without_last(ui.get_shortcut_input()).into());
+                return;
+            }
+            "shortcut-filter" => {
+                ui.set_shortcut_picker_filter(without_last(ui.get_shortcut_picker_filter()).into());
                 return;
             }
             "wifi-ssid" => {
@@ -546,6 +551,11 @@ impl State {
         };
         ui.global::<I18n>().set_language(language.into());
         ui.set_debug(self.config["dev"]["debug"].as_bool().unwrap_or(false));
+        ui.set_force_touch_keyboard(
+            self.config["dev"]["force_touch_keyboard"]
+                .as_bool()
+                .unwrap_or(false),
+        );
         if let Some(logo) = theme::custom_logo(&self.config_path) {
             ui.set_logo(logo);
         }
@@ -627,6 +637,7 @@ impl State {
         }
         if self.config_checked.elapsed() >= Duration::from_secs(1) {
             self.config_checked = Instant::now();
+            ui.set_physical_keyboard(input_idle::has_physical_keyboard());
             self.load_config(ui, false);
         }
         if self.page == "files" && self.online {
@@ -847,6 +858,18 @@ impl State {
             (tr(ui, "lock_screen"), lock.to_owned()),
             (tr(ui, "dev_display_sleep"), sleep),
             (tr(ui, "dev_display_power"), power.to_owned()),
+            (
+                tr(ui, "dev_physical_keyboard"),
+                tr(
+                    ui,
+                    if ui.get_physical_keyboard() {
+                        "dev_keyboard_attached"
+                    } else {
+                        "dev_keyboard_missing"
+                    },
+                )
+                .to_owned(),
+            ),
         ]
         .map(|(label, value)| InfoRow {
             label: label.into(),
@@ -4214,6 +4237,14 @@ impl State {
             "unlock" => self.unlock(ui, argument),
             // Dev page: show the lock screen without waiting for the display to sleep.
             "dev-lock" => self.lock(ui),
+            "dev-force-touch-keyboard" => {
+                let value = if ui.get_force_touch_keyboard() {
+                    "false"
+                } else {
+                    "true"
+                };
+                self.change_setting(ui, "dev.force_touch_keyboard", value);
+            }
             "dev-simulate-afc" => {
                 if self.afc_simulation.borrow().is_some() {
                     log::info!(target: "moondash::ui", "AFC simulation stopped");

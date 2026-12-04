@@ -217,10 +217,12 @@ export component ShortcutEditor inherits Rectangle {
     in property <[ShortcutOption]> sensors;
     callback action(string, string);
     callback edit(string, string, string);
+    callback edit-filter;
+    in property <bool> show-touch-keyboard;
+    in-out property <string> filter;
 
     private property <string> picker;
     private property <string> picker-title;
-    private property <string> filter;
     private property <[ShortcutOption]> choices: root.picker == "icon" ? root.icons : root.picker == "sensor" ? root.sensors : root.macros;
     private property <string> current-value: root.picker == "icon" ? root.icon
         : root.picker == "inactive" ? root.inactive : root.picker == "active" ? root.active : root.sensor;
@@ -361,10 +363,15 @@ export component ShortcutEditor inherits Rectangle {
                     padding-bottom: 8px;
                     spacing: 6px;
                     Label { text: root.picker-title; base-font-size: 18px; height: 30px; }
-                    if root.picker != "icon": LineEdit {
+                    if root.picker != "icon" && !root.show-touch-keyboard: LineEdit {
                         height: 35px;
                         text <=> root.filter;
                         placeholder-text: I18n.text("shortcut_filter");
+                    }
+                    if root.picker != "icon" && root.show-touch-keyboard: ShortcutField {
+                        caption: I18n.text("shortcut_filter");
+                        value: root.filter;
+                        activate => { root.edit-filter(); }
                     }
                     ScrollView {
                         vertical-stretch: 1;

@@ -1,5 +1,45 @@
-use evdev::{Device, EventType};
+use evdev::{Device, EventType, KeyCode};
 use std::{fs, path::Path};
+
+pub fn has_physical_keyboard() -> bool {
+    let Ok(devices) = fs::read_dir("/sys/class/input") else {
+        return false;
+    };
+    devices
+        .flatten()
+        .filter(|entry| is_event_device(&entry.path()))
+        .any(|entry| {
+            let path = entry.path();
+            // uinput keyboards emulate hardware for the compositor but cannot replace touch input.
+            if fs::canonicalize(&path)
+                .is_ok_and(|path| path.starts_with("/sys/devices/virtual/input"))
+            {
+                return false;
+            }
+            if let Ok(number) = fs::read_to_string(path.join("dev"))
+                && let Ok(properties) = fs::read_to_string(
+                    Path::new("/run/udev/data").join(format!("c{}", number.trim())),
+                )
+                && properties
+                    .lines()
+                    .any(|line| line == "E:ID_INPUT_KEYBOARD=1")
+            {
+                return true;
+            }
+            Device::open(Path::new("/dev/input").join(entry.file_name())).is_ok_and(|device| {
+                device.supported_keys().is_some_and(|keys| {
+                    [
+                        KeyCode::KEY_A,
+                        KeyCode::KEY_Z,
+                        KeyCode::KEY_SPACE,
+                        KeyCode::KEY_ENTER,
+                    ]
+                    .into_iter()
+                    .all(|key| keys.contains(key))
+                })
+            })
+        })
+}
 
 pub fn open_input_devices() -> Result<Vec<Device>, String> {
     let mut devices = Vec::new();

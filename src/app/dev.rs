@@ -171,12 +171,8 @@ impl State {
         }
         self.dev_tree_changed = false;
         if self.dev_tab == "system" {
-            let (left, right) = balance(system::cards(&value));
-            update_cards(&ui.get_dev_cards_left(), left, |model| {
-                ui.set_dev_cards_left(model)
-            });
-            update_cards(&ui.get_dev_cards_right(), right, |model| {
-                ui.set_dev_cards_right(model)
+            update_cards(&ui.get_dev_cards(), system::cards(&value), |model| {
+                ui.set_dev_cards(model)
             });
         } else {
             let mut rows = Vec::new();
@@ -306,24 +302,6 @@ fn update_rows(
         model.remove(model.row_count() - 1);
     }
     model.extend(rows.into_iter().skip(shared));
-}
-
-/// Split cards into two columns of similar height, keeping their order within each column.
-fn balance(cards: Vec<InfoCard>) -> (Vec<InfoCard>, Vec<InfoCard>) {
-    let (mut left, mut right) = (Vec::new(), Vec::new());
-    let (mut left_height, mut right_height) = (0, 0);
-    for card in cards {
-        // Header and divider count roughly as two rows.
-        let height = card.rows.row_count() + 2;
-        if left_height <= right_height {
-            left_height += height;
-            left.push(card);
-        } else {
-            right_height += height;
-            right.push(card);
-        }
-    }
-    (left, right)
 }
 
 /// Update cards in place so values refresh every second without rebuilding the views.

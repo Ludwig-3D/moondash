@@ -2,6 +2,7 @@ import { ListView, ScrollView } from "std-widgets.slint";
 import { I18n } from "i18n.slint";
 import { Icons } from "icons.slint";
 import { Palette, Label, Mdi, Tile, TabBar, Typography } from "widgets.slint";
+import { Toggle } from "settings.slint";
 
 export struct InfoRow {
     label: string,
@@ -120,7 +121,6 @@ component InfoCardView inherits Rectangle {
 
 // Display power and lock screen, with buttons to try them out.
 component DisplayCard inherits Rectangle {
-    in property <[InfoRow]> rows;
     callback action(string, string);
     border-radius: 8px;
     background: Palette.raised;
@@ -136,12 +136,7 @@ component DisplayCard inherits Rectangle {
             Label { text: I18n.text("dev_display_card"); base-font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
         }
         Rectangle { height: 1px; background: Palette.divider; }
-        for row in root.rows: HorizontalLayout {
-            spacing: 12px;
-            Label { width: 118px; text: row.label; color: Palette.muted; base-font-size: 13px; }
-            Label { horizontal-stretch: 1; text: row.value; base-font-size: 13px; horizontal-alignment: right; }
-        }
-        HorizontalLayout {
+        VerticalLayout {
             padding-top: 6px;
             spacing: 8px;
             Tile {
@@ -272,15 +267,14 @@ export component DevPanel inherits Rectangle {
     in property <string> text;
     // Visible rows of the JSON tree.
     in property <[JsonRow]> rows;
-    // System tab cards, already balanced into two columns by Rust.
-    in property <[InfoCard]> cards-left;
-    in property <[InfoCard]> cards-right;
+    in property <[InfoCard]> system-cards;
     in property <[InfoRow]> display-rows;
     in property <bool> simulating;
     in property <bool> simulating-afc;
     in property <string> network-sim;
     in property <string> tab: "other";
     in property <bool> paused;
+    in property <bool> force-touch-keyboard;
     in property <bool> afc-available;
     callback action(string, string);
     changed tab => { list.content-y = 0; cards.content-y = 0; }
@@ -291,52 +285,13 @@ export component DevPanel inherits Rectangle {
 
     VerticalLayout {
         padding: 12px;
-        padding-bottom: 14px;
-        spacing: 6px;
+        spacing: 10px;
 
-        HorizontalLayout {
-            spacing: 8px;
-            Label { text: I18n.text("app_store"); base-font-size: 19px; font-weight: 600; }
-            if root.afc-available: VerticalLayout {
-                alignment: center;
-                Rectangle {
-                    height: 24px;
-                    border-radius: 12px;
-                    background: Palette.success;
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 10px;
-                        Label { text: I18n.text("afc_available"); color: #ffffff; base-font-size: 12px; }
-                    }
-                }
-            }
-            Rectangle { horizontal-stretch: 1; }
-            Tile {
-                icon: root.paused ? Icons.play : Icons.pause;
-                label: root.paused ? I18n.text("resume") : I18n.text("pause");
-                fill: root.paused ? Palette.warning : Palette.raised;
-                ink: root.paused ? #ffffff : Palette.ink;
-                clicked => { root.action("dev-pause", ""); }
-            }
-            Tile {
-                icon: Icons.content-copy; label: I18n.text("copy");
-                clicked => {
-                    root.action("dev-copy", "");
-                    clipboard.text = root.text;
-                    clipboard.select-all();
-                    clipboard.copy();
-                    clipboard.text = "";
-                    root.action("dev-copied", "");
-                }
-            }
-            Tile {
-                icon: Icons.content-save; label: I18n.text("save");
-                clicked => { root.action("dev-save", ""); }
-            }
-        }
-
-        HorizontalLayout {
+        Rectangle {
             height: 40px;
+            border-radius: 6px;
+            background: Palette.background;
+
             TabBar {
                 tabs: [
                     { key: "other", text-key: "dev_tab_other" },
@@ -346,65 +301,144 @@ export component DevPanel inherits Rectangle {
                     { key: "system", text-key: "dev_tab_system" },
                 ];
                 active: root.tab;
+                stretch: true;
+                tab-padding: clamp(4px, (root.width - 420px) / 12, 16px);
                 select(key) => { root.action("dev-tab", key); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-            if root.tab != "system": HorizontalLayout {
-                spacing: 6px;
-                padding-top: 2px;
-                padding-bottom: 2px;
-                Tile { icon: Icons.unfold-more-horizontal; accessible-role: button; accessible-label: "Expand all"; clicked => { root.action("dev-expand-all", ""); } }
-                Tile { icon: Icons.unfold-less-horizontal; accessible-role: button; accessible-label: "Collapse all"; clicked => { root.action("dev-collapse-all", ""); } }
             }
         }
 
-        Rectangle {
+        HorizontalLayout {
             vertical-stretch: 1;
+            spacing: 12px;
 
-            // Virtualized: only visible rows are laid out.
-            list := ListView {
-                visible: root.tab != "system";
-                for row in root.rows: JsonRowView {
-                    node: row;
-                    toggle(path) => { root.action("dev-node", path); }
+            ScrollView {
+                width: min(250px, (root.width - 36px) * 0.43);
+                horizontal-scrollbar-policy: always-off;
+                mouse-drag-pan-enabled: true;
+
+                VerticalLayout {
+                    padding-right: 10px;
+                    spacing: 10px;
+                    alignment: start;
+
+                    Label { text: I18n.text("controls"); base-font-size: 19px; font-weight: 600; }
+                    HorizontalLayout {
+                        min-height: 40px;
+                        spacing: 6px;
+                        Label {
+                            text: I18n.text("dev_force_touch_keyboard");
+                            wrap: word-wrap;
+                            overflow: clip;
+                            horizontal-stretch: 1;
+                        }
+                        Toggle {
+                            checked: root.force-touch-keyboard;
+                            description: I18n.text("dev_force_touch_keyboard");
+                            toggled => { root.action("dev-force-touch-keyboard", ""); }
+                        }
+                    }
+                    Tile {
+                        icon: root.paused ? Icons.play : Icons.pause;
+                        label: I18n.text(root.paused ? "resume" : "pause");
+                        fill: root.paused ? Palette.warning : Palette.raised;
+                        ink: root.paused ? #ffffff : Palette.ink;
+                        clicked => { root.action("dev-pause", ""); }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Tile {
+                            horizontal-stretch: 1;
+                            icon: Icons.content-copy;
+                            label: I18n.text("copy");
+                            clicked => {
+                                root.action("dev-copy", "");
+                                clipboard.text = root.text;
+                                clipboard.select-all();
+                                clipboard.copy();
+                                clipboard.text = "";
+                                root.action("dev-copied", "");
+                            }
+                        }
+                        Tile {
+                            horizontal-stretch: 1;
+                            icon: Icons.content-save;
+                            label: I18n.text("save");
+                            clicked => { root.action("dev-save", ""); }
+                        }
+                    }
+                    if root.tab != "system": HorizontalLayout {
+                        spacing: 6px;
+                        Tile {
+                            horizontal-stretch: 1;
+                            icon: Icons.unfold-more-horizontal;
+                            accessible-role: button;
+                            accessible-label: I18n.text("dev_expand_all");
+                            accessible-action-default => { self.clicked(); }
+                            clicked => { root.action("dev-expand-all", ""); }
+                        }
+                        Tile {
+                            horizontal-stretch: 1;
+                            icon: Icons.unfold-less-horizontal;
+                            accessible-role: button;
+                            accessible-label: I18n.text("dev_collapse_all");
+                            accessible-action-default => { self.clicked(); }
+                            clicked => { root.action("dev-collapse-all", ""); }
+                        }
+                    }
+                    DisplayCard { action(name, argument) => { root.action(name, argument); } }
+                    SimulationCard {
+                        simulating: root.simulating;
+                        simulating-afc: root.simulating-afc;
+                        action(name, argument) => { root.action(name, argument); }
+                    }
+                    NetworkSimCard {
+                        state: root.network-sim;
+                        action(name, argument) => { root.action(name, argument); }
+                    }
                 }
             }
 
-            cards := ScrollView {
-                visible: root.tab == "system";
-                private property <bool> wide: self.visible-width >= 620px;
-                content-width: self.visible-width;
-                content-height: max(self.visible-height, card-layout.preferred-height);
-
-                card-layout := HorizontalLayout {
-                    width: parent.width;
-                    alignment: start;
-                    spacing: 10px;
-
-                    if cards.wide: VerticalLayout {
-                        width: (parent.width - 10px) / 2;
-                        alignment: start;
-                        spacing: 10px;
-                        DisplayCard { rows: root.display-rows; action(name, argument) => { root.action(name, argument); } }
-                        SimulationCard { simulating: root.simulating; simulating-afc: root.simulating-afc; action(name, argument) => { root.action(name, argument); } }
-                        NetworkSimCard { state: root.network-sim; action(name, argument) => { root.action(name, argument); } }
-                        for card in root.cards-left: InfoCardView { card: card; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Label {
+                        text: I18n.text(root.tab == "system" ? "dev_tab_system" : "app_store");
+                        base-font-size: 19px;
+                        font-weight: 600;
+                        horizontal-stretch: 1;
                     }
-                    if cards.wide: VerticalLayout {
-                        width: (parent.width - 10px) / 2;
-                        alignment: start;
-                        spacing: 10px;
-                        for card in root.cards-right: InfoCardView { card: card; }
+                    if root.afc-available: Label {
+                        text: I18n.text("afc_available");
+                        color: Palette.success;
+                        base-font-size: 12px;
                     }
-                    if !cards.wide: VerticalLayout {
-                        width: parent.width;
-                        alignment: start;
-                        spacing: 10px;
-                        DisplayCard { rows: root.display-rows; action(name, argument) => { root.action(name, argument); } }
-                        SimulationCard { simulating: root.simulating; simulating-afc: root.simulating-afc; action(name, argument) => { root.action(name, argument); } }
-                        NetworkSimCard { state: root.network-sim; action(name, argument) => { root.action(name, argument); } }
-                        for card in root.cards-left: InfoCardView { card: card; }
-                        for card in root.cards-right: InfoCardView { card: card; }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+
+                    list := ListView {
+                        visible: root.tab != "system";
+                        for row in root.rows: JsonRowView {
+                            node: row;
+                            toggle(path) => { root.action("dev-node", path); }
+                        }
+                    }
+
+                    cards := ScrollView {
+                        visible: root.tab == "system";
+                        horizontal-scrollbar-policy: always-off;
+                        mouse-drag-pan-enabled: true;
+                        VerticalLayout {
+                            padding-right: 10px;
+                            alignment: start;
+                            spacing: 10px;
+                            InfoCardView {
+                                card: { title: I18n.text("dev_display_card"), icon: Icons.lock-outline, rows: root.display-rows };
+                            }
+                            for card in root.system-cards: InfoCardView { card: card; }
+                        }
                     }
                 }
             }

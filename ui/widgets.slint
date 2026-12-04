@@ -112,6 +112,7 @@ export component Tile inherits Rectangle {
     in property <color> fill: active ? Palette.accent : Palette.raised;
     in property <color> ink: active ? #ffffff : Palette.ink;
     in property <length> icon-size: 20px;
+    in property <length> label-size: 14px;
     callback clicked;
     min-height: 36px;
     min-width: 40px;
@@ -129,7 +130,7 @@ export component Tile inherits Rectangle {
         }
         if root.label != "": Label {
             text: root.label;
-            base-font-size: 14px;
+            base-font-size: root.label-size;
             color: root.enabled ? root.ink : root.ink.transparentize(65%);
         }
     }
@@ -145,7 +146,7 @@ export component Tile inherits Rectangle {
         if root.label != "": Label {
             text: root.label;
             horizontal-alignment: center;
-            base-font-size: 14px;
+            base-font-size: root.label-size;
             color: root.enabled ? root.ink : root.ink.transparentize(65%);
         }
     }
@@ -181,6 +182,7 @@ component TabButton inherits Rectangle {
     in property <string> label;
     in property <bool> active;
     in property <bool> stretch;
+    in property <length> horizontal-padding;
     callback clicked;
     horizontal-stretch: root.stretch ? 1 : 0;
     accessible-role: tab;
@@ -188,8 +190,8 @@ component TabButton inherits Rectangle {
     accessible-action-default => { root.clicked(); }
 
     HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
+        padding-left: root.horizontal-padding;
+        padding-right: root.horizontal-padding;
         Label {
             text: root.label;
             horizontal-alignment: center;
@@ -208,6 +210,7 @@ export component TabBar inherits Rectangle {
     in property <[TabItem]> tabs;
     in property <string> active;
     in property <bool> stretch;
+    in property <length> tab-padding: 16px;
     callback select(string);
 
     private property <length> pill-x;
@@ -240,6 +243,7 @@ export component TabBar inherits Rectangle {
             label: tab.text-key != "" ? I18n.text(tab.text-key) : tab.label;
             active: tab.key == root.active;
             stretch: root.stretch;
+            horizontal-padding: root.tab-padding;
             clicked => { root.select(tab.key); }
             init => { if self.active { root.pill-x = self.x; root.pill-width = self.width; } }
             changed active => { if self.active { root.pill-x = self.x; root.pill-width = self.width; } }

@@ -7,10 +7,14 @@ component KeyButton inherits Tile {
     fill: self.active ? Palette.accent : action-key ? Palette.accent.transparentize(86%) : Palette.ink.transparentize(94%);
     horizontal-stretch: 0;
     vertical-stretch: 0;
+    min-width: 0px;
+    min-height: 0px;
+    label-size: clamp(14px, self.height * 0.25, 22px);
 }
 
 export component Keyboard inherits Rectangle {
 
+    in property <bool> show-keys: true;
     in property <bool> secret;
     in property <string> title;
     in property <bool> numeric;
@@ -24,10 +28,13 @@ export component Keyboard inherits Rectangle {
     private property <bool> shifted;
     private property <length> gap: self.width > 720px ? 8px : 6px;
     private property <length> inset: self.width > 720px ? 12px : 8px;
-    private property <length> key-width: min(self.width > 720px ? 52px : 36px, (root.width - 2 * root.inset - 9 * root.gap) / 10);
-    private property <length> key-height: min(self.width > 720px ? 52px : 46px, (root.height - 106px) / 4);
-    private property <length> wide: min(self.width > 720px ? 84px : 58px, root.key-width * 1.62);
-    private property <length> space-width: min(self.width > 720px ? 180px : 120px, root.key-width * 3.47);
+    private property <length> key-width: (root.width - 2 * root.inset - 9 * root.gap) / 10;
+    private property <length> input-height: 48px;
+    private property <length> title-height: 24px;
+    private property <length> key-height: max(0px, (root.height - 2 * root.inset - root.input-height - 10px
+        - (root.title == "" ? 0px : root.title-height + 10px) - 3 * root.gap) / 4);
+    private property <length> wide: root.key-width * 1.5;
+    private property <length> space-width: root.width - 2 * root.inset - 4 * root.gap - 4 * root.wide;
     private property <[[string]]> keys: mode == 0 ? [
         ["q", "w", "e", "r", "t", I18n.text("keyboard_top_letter"), "u", "i", "o", "p"],
         ["a", "s", "d", "f", "g", "h", "j", "k", "l"],
@@ -49,9 +56,9 @@ export component Keyboard inherits Rectangle {
     }
 
     background: #0000002e;
-    init => { physical.focus(); }
 
-    physical := FocusScope {
+    if root.show-keys: FocusScope {
+        init => { self.focus(); }
         key-pressed(event) => {
             if event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
                 return reject;
@@ -70,13 +77,10 @@ export component Keyboard inherits Rectangle {
 
     TouchArea { clicked => { root.dismissed(); } }
 
-    panel := Rectangle {
-        y: root.height - self.height;
+    if root.show-keys: Rectangle {
         width: root.width;
-        height: 2 * root.inset + 4 * root.key-height + 3 * root.gap + 54px + (root.title != "" ? 29px : 0px);
+        height: root.height;
         background: Palette.surface;
-        border-width: 1px;
-        border-color: Palette.ink.transparentize(90%);
 
         TouchArea {}
         VerticalLayout {
@@ -84,12 +88,12 @@ export component Keyboard inherits Rectangle {
             spacing: 10px;
 
             if root.title != "": Label {
-                height: 19px; text: root.title; base-font-size: 15px; font-weight: 700;
+                height: root.title-height; text: root.title; base-font-size: 17px; font-weight: 700;
                 color: Palette.ink.transparentize(10%);
             }
 
             Rectangle {
-                height: 44px;
+                height: root.input-height;
                 border-radius: 12px;
                 border-width: 1px;
                 border-color: Palette.ink.transparentize(92%);
@@ -118,6 +122,7 @@ export component Keyboard inherits Rectangle {
                     for key in row: KeyButton {
                         width: self.action-key ? root.wide : root.key-width;
                         height: root.key-height;
+                        label-size: clamp(16px, root.key-width * 0.35, 30px);
                         border-radius: root.key-width < 50px ? 12px : 14px;
                         action-key: key == "shift" || key == "erase";
                         active: key == "shift" && root.shifted;
@@ -155,6 +160,61 @@ export component Keyboard inherits Rectangle {
                     KeyButton { width: root.wide; height: root.key-height; border-radius: 14px; action-key: true;
                         icon: Icons.chevron-down; icon-size: 24px; clicked => { root.dismissed(); }
                     }
+                }
+            }
+        }
+    }
+
+    if !root.show-keys: FocusScope {
+        width: min(root.width - 32px, 480px);
+        height: root.title == "" ? 128px : 162px;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.dismissed();
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            background: Palette.surface;
+            border-radius: 8px;
+            TouchArea {}
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+                if root.title != "": Label {
+                    height: root.title-height;
+                    text: root.title;
+                    base-font-size: 17px;
+                    font-weight: 700;
+                }
+                Rectangle {
+                    height: root.input-height;
+                    background: Palette.raised;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: editor.has-focus ? Palette.accent : Palette.divider;
+                    editor := TextInput {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        text <=> root.value;
+                        input-type: root.secret ? password : text;
+                        single-line: true;
+                        color: Palette.ink;
+                        vertical-alignment: center;
+                        accessible-label: root.title;
+                        init => { self.focus(); }
+                        edited => { root.edited(root.value); }
+                        accepted => { root.accepted(); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    Tile { width: 104px; label: I18n.text("close"); clicked => { root.dismissed(); } }
+                    Tile { width: 104px; label: I18n.text("enter"); active: true; clicked => { root.accepted(); } }
                 }
             }
         }

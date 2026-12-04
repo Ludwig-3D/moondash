@@ -239,6 +239,7 @@ export component Moondash inherits Window {
     in property <[ShortcutOption]> shortcut-macros;
     in property <[ShortcutOption]> shortcut-sensors;
     in-out property <string> shortcut-input;
+    in-out property <string> shortcut-picker-filter;
     private property <string> shortcut-input-field;
     private property <string> shortcut-input-title;
     in property <[Row]> shortcuts;
@@ -289,12 +290,11 @@ export component Moondash inherits Window {
     in property <string> dev-tab: "other";
     in property <bool> dev-paused;
     in property <[JsonRow]> dev-rows;
-    in property <[InfoCard]> dev-cards-left;
+    in property <[InfoCard]> dev-cards;
     in property <[InfoRow]> dev-display-rows;
     in property <bool> dev-simulating;
     in property <bool> dev-simulating-afc;
     in property <string> dev-network;
-    in property <[InfoCard]> dev-cards-right;
     in property <color> picker-selected;
     in property <string> picker-extras-title;
     in property <[ColorSwatch]> picker-swatches;
@@ -363,6 +363,9 @@ export component Moondash inherits Window {
     callback remove-acceleration-digit(string) -> string;
     callback picker-edited;
     in-out property <string> keyboard-target;
+    in property <bool> physical-keyboard;
+    in property <bool> force-touch-keyboard;
+    private property <bool> show-touch-keyboard: !root.physical-keyboard || root.force-touch-keyboard;
 
     function close-keyboard() {
         if root.keyboard-target != "" { Motion.fade-out(); }
@@ -577,14 +580,14 @@ export component Moondash inherits Window {
                         height: parent.height;
                         text: root.diagnostics;
                         rows: root.dev-rows;
-                        cards-left: root.dev-cards-left;
-                        cards-right: root.dev-cards-right;
+                        system-cards: root.dev-cards;
                         display-rows: root.dev-display-rows;
                         simulating: root.dev-simulating;
                         simulating-afc: root.dev-simulating-afc;
                         network-sim: root.dev-network;
                         tab: root.dev-tab;
                         paused: root.dev-paused;
+                        force-touch-keyboard: root.force-touch-keyboard;
                         afc-available: root.has-afc;
                         action(name, argument) => { root.action(name, argument); }
                     }
@@ -712,6 +715,8 @@ export component Moondash inherits Window {
     if root.shortcut-editor && root.page == "settings" && root.tab == "shortcuts": FadeIn {
         from-y: 12px;
         ShortcutEditor {
+            filter <=> root.shortcut-picker-filter;
+            show-touch-keyboard: root.show-touch-keyboard;
             name: root.shortcut-name;
             icon: root.shortcut-icon;
             icon-glyph: root.shortcut-icon-glyph;
@@ -724,6 +729,7 @@ export component Moondash inherits Window {
             macros: root.shortcut-macros;
             sensors: root.shortcut-sensors;
             action(name, argument) => { root.action(name, argument); }
+            edit-filter => { root.keyboard-target = "shortcut-filter"; }
             edit(field, title, value) => {
                 root.shortcut-input-field = field;
                 root.shortcut-input-title = title;
@@ -1189,8 +1195,9 @@ export component Moondash inherits Window {
     if root.keyboard-target == "wifi-ssid" && root.network-dialog == "hidden": FadeIn {
         width: parent.width;
         height: parent.height;
-        from-y: 24px;
+        from-y: root.show-touch-keyboard ? 0px : 12px;
         Keyboard {
+            show-keys: root.show-touch-keyboard;
             title: I18n.text("ssid");
             value <=> root.network-ssid;
             erase => { root.keyboard-erase("wifi-ssid"); }
@@ -1202,8 +1209,9 @@ export component Moondash inherits Window {
     if root.keyboard-target == "wifi-password" && (root.network-dialog == "hidden" || root.network-dialog == "password"): FadeIn {
         width: parent.width;
         height: parent.height;
-        from-y: 24px;
+        from-y: root.show-touch-keyboard ? 0px : 12px;
         Keyboard {
+            show-keys: root.show-touch-keyboard;
             secret: true;
             title: I18n.text("password");
             value <=> root.network-password;
@@ -1216,8 +1224,9 @@ export component Moondash inherits Window {
     if root.keyboard-target == "shortcut-input" && root.shortcut-editor: FadeIn {
         width: parent.width;
         height: parent.height;
-        from-y: 24px;
+        from-y: root.show-touch-keyboard ? 0px : 12px;
         Keyboard {
+            show-keys: root.show-touch-keyboard;
             title: root.shortcut-input-title;
             value <=> root.shortcut-input;
             erase => { root.keyboard-erase("shortcut-input"); }
@@ -1229,12 +1238,25 @@ export component Moondash inherits Window {
         }
     }
 
+    if root.keyboard-target == "shortcut-filter" && root.shortcut-editor: FadeIn {
+        width: parent.width;
+        height: parent.height;
+        Keyboard {
+            show-keys: root.show-touch-keyboard;
+            title: I18n.text("shortcut_filter");
+            value <=> root.shortcut-picker-filter;
+            erase => { root.keyboard-erase("shortcut-filter"); }
+            accepted => { root.close-keyboard(); }
+            dismissed => { root.close-keyboard(); }
+        }
+    }
+
     if root.keyboard-target == "filter": FadeIn {
         width: parent.width;
         height: parent.height;
-        from-y: 24px;
+        from-y: root.show-touch-keyboard ? 0px : 12px;
         Keyboard {
-
+            show-keys: root.show-touch-keyboard;
             title: I18n.text("filter_print_files_by_name");
             value <=> root.filter;
             edited(value) => { root.filter-edited(value); }
@@ -1247,9 +1269,9 @@ export component Moondash inherits Window {
     if root.keyboard-target == "dialog" && root.dialog-mode == "text": FadeIn {
         width: parent.width;
         height: parent.height;
-        from-y: 24px;
+        from-y: root.show-touch-keyboard ? 0px : 12px;
         Keyboard {
-
+            show-keys: root.show-touch-keyboard;
             secret: root.dialog-secret;
             title: root.dialog-title;
             value <=> root.dialog-value;
@@ -1262,9 +1284,9 @@ export component Moondash inherits Window {
     if root.keyboard-target == "move-name": FadeIn {
         width: parent.width;
         height: parent.height;
-        from-y: 24px;
+        from-y: root.show-touch-keyboard ? 0px : 12px;
         Keyboard {
-
+            show-keys: root.show-touch-keyboard;
             title: I18n.text("filename");
             value <=> root.move-name;
             edited(_) => { root.picker-edited(); }
@@ -1277,9 +1299,9 @@ export component Moondash inherits Window {
     if root.keyboard-target == "folder-name": FadeIn {
         width: parent.width;
         height: parent.height;
-        from-y: 24px;
+        from-y: root.show-touch-keyboard ? 0px : 12px;
         Keyboard {
-
+            show-keys: root.show-touch-keyboard;
             title: I18n.text("folder_name");
             value <=> root.folder-name;
             edited(_) => { root.picker-edited(); }

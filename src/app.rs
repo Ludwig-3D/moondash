@@ -1013,7 +1013,13 @@ impl State {
                 }
                 self.call(ui, "server.job_queue.status", json!({}), "queue")
             }
-            ("settings", "network") => self.network_action(ui, "network", "", ""),
+            ("settings", "network") => {
+                self.network_action(ui, "network", "", "");
+                // CAN traffic comes from Moonraker's proc stats.
+                if self.online {
+                    self.call(ui, "machine.proc_stats", json!({}), "host-stats");
+                }
+            }
             ("settings", "updates") if self.online => {
                 self.request_updates(ui, UpdateRequest::Status)
             }
@@ -1455,7 +1461,8 @@ impl State {
                 }
                 "notify_proc_stat_update"
                     if self.page == "debug"
-                        || self.page == "home" && self.dashboard_stats_enabled() =>
+                        || self.page == "home" && self.dashboard_stats_enabled()
+                        || (self.page.as_str(), self.tab.as_str()) == ("settings", "network") =>
                 {
                     if let Value::Object(stats) = value {
                         if let Some(cached) = self.host["stats"].as_object_mut() {
@@ -1464,6 +1471,9 @@ impl State {
                             self.host["stats"] = Value::Object(stats);
                         }
                         self.update_dashboard_stats(ui);
+                        if self.tab == "network" {
+                            self.update_network_models(ui);
+                        }
                         self.dev_dirty = true;
                     }
                 }
@@ -5353,6 +5363,9 @@ impl State {
                 }
                 self.host["stats"] = result;
                 self.dev_dirty = true;
+                if (self.page.as_str(), self.tab.as_str()) == ("settings", "network") {
+                    self.update_network_models(ui);
+                }
             }
             "host-storage" => {
                 if self.host.is_null() {
@@ -5580,16 +5593,23 @@ impl State {
                         format!("{:.1} kbit/s", bitrate as f64 / 1_000.)
                     });
                 }
-                let rx = number(&interface["rxBytesPerSecond"]);
-                let tx = number(&interface["txBytesPerSecond"]);
+                // Traffic as Moonraker reports it (like Mainsail/Fluidd): current
+                // bandwidth and the received/transmitted totals.
+                let traffic = &self.host["stats"]["network"][name];
+                if let Some(bandwidth) = number(&traffic["bandwidth"]) {
+                    // CAN traffic is often a few hundred bytes per second.
+                    detail.push(if bandwidth < 1024. {
+                        format!("{:.0} B/s", bandwidth.max(0.))
+                    } else {
+                        format!("{}/s", display_size(bandwidth as u64))
+                    });
+                }
+                let rx = traffic["rx_bytes"].as_u64();
+                let tx = traffic["tx_bytes"].as_u64();
                 if rx.is_some() || tx.is_some() {
-                    let rate = |bytes: Option<f64>| {
-                        bytes.map_or_else(
-                            || "--".to_owned(),
-                            |value| format!("{}/s", display_size(value as u64)),
-                        )
-                    };
-                    detail.push(format!("RX {} / TX {}", rate(rx), rate(tx)));
+                    let total =
+                        |bytes: Option<u64>| bytes.map_or_else(|| "--".to_owned(), display_size);
+                    detail.push(format!("RX {} / TX {}", total(rx), total(tx)));
                 }
                 Some(Row {
                     active: interface["connected"].as_bool().unwrap_or_default(),

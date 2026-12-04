@@ -1,4 +1,4 @@
-import { ScrollView, Slider } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { I18n } from "i18n.slint";
 import { Icons } from "icons.slint";
 import { BusyCircle, Palette, Row, Label, Mdi, Tile, Typography } from "widgets.slint";
@@ -102,6 +102,68 @@ component ScaleButton inherits Tile {
     accessible-action-default => { if root.enabled { root.clicked(); } }
 }
 
+// Slider in the theme's primary color (the std-widgets one brings its own style color).
+// `value` follows the drag; `released` reports the final value.
+component ThemeSlider inherits Rectangle {
+    in property <float> minimum;
+    in property <float> maximum: 100;
+    in-out property <float> value;
+    callback released(float);
+    private property <length> inset: 11px;
+    private property <float> fraction: root.maximum > root.minimum
+        ? clamp((root.value - root.minimum) / (root.maximum - root.minimum), 0, 1) : 0;
+    private property <length> handle-x: root.inset + (root.width - 2 * root.inset) * root.fraction;
+    horizontal-stretch: 1;
+    min-width: 80px;
+    min-height: 32px;
+    accessible-role: slider;
+    accessible-value: round(root.value);
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+
+    function set-from(x: length) {
+        root.value = round(clamp(root.minimum + (x - root.inset) / max(1px, root.width - 2 * root.inset)
+            * (root.maximum - root.minimum), root.minimum, root.maximum));
+    }
+
+    Rectangle {
+        x: root.inset;
+        width: root.width - 2 * root.inset;
+        height: 4px;
+        border-radius: 2px;
+        background: Palette.accent.transparentize(72%);
+    }
+    Rectangle {
+        x: root.inset;
+        width: root.handle-x - root.inset;
+        height: 4px;
+        border-radius: 2px;
+        background: Palette.accent;
+    }
+    Rectangle {
+        x: root.handle-x - self.width / 2;
+        width: touch.pressed ? 22px : 18px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Palette.accent;
+        animate width { duration: 100ms; }
+    }
+    touch := TouchArea {
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.set-from(self.mouse-x);
+            } else if event.kind == PointerEventKind.up {
+                root.released(root.value);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.set-from(self.mouse-x);
+            }
+        }
+    }
+}
+
 component ScaleSetting inherits HorizontalLayout {
     in property <string> label;
     in property <int> minimum;
@@ -126,11 +188,10 @@ component ScaleSetting inherits HorizontalLayout {
         accessible-label: root.label + " · " + I18n.text("decrease");
         clicked => { root.apply(root.percent - 5); }
     }
-    slider := Slider {
+    slider := ThemeSlider {
         accessible-label: root.label;
         minimum: root.minimum;
         maximum: root.maximum;
-        step: 1;
         value: root.percent;
         released(value) => { root.apply(round(value)); }
     }

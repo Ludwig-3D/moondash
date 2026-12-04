@@ -2892,9 +2892,10 @@ impl State {
             &self.host["storage"],
         );
         let palette = ui.global::<Palette>();
+        // Fixed chart colors, not the theme's (see Palette.chart-primary).
         let colors = [
-            palette.get_accent(),
-            palette.get_secondary(),
+            palette.get_chart_primary(),
+            palette.get_chart_secondary(),
             palette.get_success(),
         ];
         let track = palette.get_raised();
@@ -2941,7 +2942,7 @@ impl State {
                 host.cpu_usage
                     .map_or_else(|| missing.clone(), |value| format!("{value:.1}%")),
                 format!("{} · {temperature}", tr(ui, "temperature")),
-                palette.get_accent(),
+                palette.get_chart_primary(),
             ),
             metric(
                 "memory",
@@ -2949,7 +2950,7 @@ impl State {
                 host.memory_usage
                     .map_or_else(|| missing.clone(), |value| format!("{value:.1}%")),
                 memory_detail,
-                palette.get_secondary(),
+                palette.get_chart_secondary(),
             ),
             metric(
                 "harddisk",
@@ -3044,8 +3045,8 @@ impl State {
                     "cancelled" => palette.get_warning(),
                     "error" => palette.get_error(),
                     "klippy_shutdown" => shutdown_color,
-                    "interrupted" => palette.get_secondary(),
-                    "in_progress" => palette.get_accent(),
+                    "interrupted" => palette.get_chart_secondary(),
+                    "in_progress" => palette.get_chart_primary(),
                     _ => palette.get_muted(),
                 };
                 arcs.push((60., start, fraction, color));

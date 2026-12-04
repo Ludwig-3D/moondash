@@ -54,7 +54,7 @@ component PositionMap inherits Rectangle {
             border-radius: 3 * scene.unit;
             border-width: 1.4 * scene.unit;
             border-color: Palette.ink.transparentize(43%);
-            background: Palette.accent.transparentize(96.5%);
+            background: Palette.chart-primary.transparentize(96.5%);
             for index in 3: Rectangle {
                 x: bed.width * (index + 1) / 4;
                 width: 0.7 * scene.unit;
@@ -75,14 +75,14 @@ component PositionMap inherits Rectangle {
                 y: scene.head-y - bed.y;
                 width: 3 * scene.unit;
                 height: 1.2 * scene.unit;
-                background: Palette.accent.transparentize(20%);
+                background: Palette.chart-primary.transparentize(20%);
             }
             for index in 20: Rectangle {
                 x: scene.head-x - bed.x;
                 y: index * 6 * scene.unit;
                 width: 1.2 * scene.unit;
                 height: 3 * scene.unit;
-                background: Palette.accent.transparentize(20%);
+                background: Palette.chart-primary.transparentize(20%);
             }
         }
         if scene.has-xy: Rectangle {
@@ -91,12 +91,12 @@ component PositionMap inherits Rectangle {
             width: 13 * scene.unit; height: self.width;
             border-radius: self.width / 2;
             border-width: 2.5 * scene.unit;
-            border-color: Palette.accent;
+            border-color: Palette.chart-primary;
             background: Palette.surface;
             Rectangle {
                 width: 5 * scene.unit; height: self.width;
                 border-radius: self.width / 2;
-                background: Palette.accent;
+                background: Palette.chart-primary;
             }
         }
         Rectangle {
@@ -172,7 +172,7 @@ component MeterTrack inherits Rectangle {
         width: parent.width * clamp(root.fraction, 0, 1);
         height: parent.height;
         border-radius: 2px;
-        background: Palette.accent;
+        background: Palette.chart-primary;
         animate width { duration: 350ms; }
     }
 }
@@ -232,8 +232,8 @@ export component DashboardStatsCard inherits Rectangle {
                 PositionMap { x-axis: root.stats.x; y-axis: root.stats.y; z-axis: root.stats.z; vertical-stretch: 1; }
                 HorizontalLayout {
                     spacing: 4px;
-                    CoordinateTile { caption: "X"; value: root.stats.x.value; tone: Palette.accent; }
-                    CoordinateTile { caption: "Y"; value: root.stats.y.value; tone: Palette.secondary; }
+                    CoordinateTile { caption: "X"; value: root.stats.x.value; tone: Palette.chart-primary; }
+                    CoordinateTile { caption: "Y"; value: root.stats.y.value; tone: Palette.chart-secondary; }
                     CoordinateTile { caption: "Z"; value: root.stats.z.value; tone: Palette.success; }
                 }
                 VerticalLayout {

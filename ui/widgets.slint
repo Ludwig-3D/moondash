@@ -21,6 +21,10 @@ export global Palette {
     out property <color> error: #cf6679;
     out property <color> success: #4caf50;
     out property <color> info: #2196f3;
+    // Graphs keep fixed colors instead of the theme's, so data reads the same with any
+    // primary/secondary choice. They match the default theme colors.
+    out property <color> chart-primary: dark ? #2196f3 : #1867c0;
+    out property <color> chart-secondary: dark ? #54b6b2 : #48a9a6;
 }
 
 export struct Row {

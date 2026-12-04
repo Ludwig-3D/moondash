@@ -43,12 +43,12 @@ export component ShortcutsPanel inherits Rectangle {
                 padding-left: 14px;
                 padding-right: 6px;
                 spacing: 8px;
-                Label { font-size: 18px; text: I18n.text("shortcuts"); }
+                Label { base-font-size: 18px; text: I18n.text("shortcuts"); }
                 Label {
                     horizontal-stretch: 1;
                     text: "\{root.entries.length} / \{root.limit}";
                     color: Palette.muted;
-                    font-size: 14px;
+                    base-font-size: 14px;
                 }
                 Tile {
                     width: I18n.german ? 158px : 104px;
@@ -103,20 +103,20 @@ export component ShortcutsPanel inherits Rectangle {
                             horizontal-stretch: 1;
                             alignment: center;
                             spacing: 3px;
-                            Label { text: shortcut.title; font-weight: 600; font-size: 16px; }
+                            Label { text: shortcut.title; font-weight: 600; base-font-size: 16px; }
                             HorizontalLayout {
                                 alignment: start;
                                 spacing: 5px;
                                 Label {
                                     text: shortcut.detail == "" ? "--" : shortcut.detail;
                                     color: Palette.muted;
-                                    font-size: 13px;
+                                    base-font-size: 13px;
                                 }
                                 if shortcut.alternate != "": Mdi {
                                     text: Icons.arrow-right; color: Palette.muted; width: 15px; font-size: 14px;
                                 }
                                 if shortcut.alternate != "": Label {
-                                    text: shortcut.alternate; color: Palette.muted; font-size: 13px;
+                                    text: shortcut.alternate; color: Palette.muted; base-font-size: 13px;
                                 }
                             }
                         }
@@ -191,7 +191,7 @@ component ShortcutField inherits Rectangle {
             if (root.value != "" || root.icon != ""): Label {
                 text: root.caption;
                 color: Palette.muted;
-                font-size: 11px;
+                base-font-size: 11px;
             }
             if root.icon == "": Label {
                 text: root.value == "" ? root.caption : root.value;
@@ -252,7 +252,7 @@ export component ShortcutEditor inherits Rectangle {
             padding: 16px;
             padding-bottom: 8px;
             spacing: 8px;
-            Label { text: I18n.text("shortcut_editor_title"); font-size: 23px; height: 36px; }
+            Label { text: I18n.text("shortcut_editor_title"); base-font-size: 23px; height: 36px; }
             ScrollView {
                 vertical-stretch: 1;
                 horizontal-scrollbar-policy: always-off;
@@ -360,7 +360,7 @@ export component ShortcutEditor inherits Rectangle {
                     padding: 10px;
                     padding-bottom: 8px;
                     spacing: 6px;
-                    Label { text: root.picker-title; font-size: 18px; height: 30px; }
+                    Label { text: root.picker-title; base-font-size: 18px; height: 30px; }
                     if root.picker != "icon": LineEdit {
                         height: 35px;
                         text <=> root.filter;

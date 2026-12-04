@@ -1,5 +1,9 @@
 use serde_json::{Map, Value, json};
-use slint::{ComponentHandle, RenderingState};
+use slint::{
+    ComponentHandle, RenderingState,
+    platform::WindowEvent,
+    winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent as WinitWindowEvent},
+};
 use std::{
     cell::Cell,
     rc::Rc,
@@ -40,6 +44,40 @@ pub fn request_restart() {
 
 pub fn restart_requested() -> bool {
     RESTART.load(Ordering::Relaxed)
+}
+
+pub fn watch_display_scale(ui: &crate::Moondash) {
+    let weak = ui.as_weak();
+    let scale_override = std::env::var("SLINT_SCALE_FACTOR")
+        .ok()
+        .and_then(|value| value.parse::<f32>().ok())
+        .filter(|value| value.is_finite() && *value > 0.);
+    ui.window().on_winit_window_event(move |window, event| {
+        match event {
+            WinitWindowEvent::ScaleFactorChanged { .. } => window.request_redraw(),
+            WinitWindowEvent::RedrawRequested => {
+                if let Some(ui) = weak.upgrade()
+                    && let Some(base_scale) = scale_override.or_else(|| {
+                        window.with_winit_window(|native| native.scale_factor() as f32)
+                    })
+                {
+                    let scale = base_scale * ui.get_display_scale() as f32 / 100.;
+                    let size = window.size();
+                    if scale != window.scale_factor() && size.width > 0 && size.height > 0 {
+                        // Keep the same physical surface and lay out the contents at the new scale.
+                        window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
+                        if let Err(error) = window.dispatch_event_with_result(WindowEvent::Resized {
+                            size: size.to_logical(scale),
+                        }) {
+                            log::warn!(target: "moondash::renderer", "could not resize layout for display scale: {error}");
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        EventResult::Propagate
+    });
 }
 
 fn record_graphics_api(api: &slint::GraphicsAPI) {

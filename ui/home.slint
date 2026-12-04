@@ -18,8 +18,8 @@ component PrintStat inherits VerticalLayout {
     in property <TextHorizontalAlignment> align: left;
     spacing: 2px;
 
-    Label { text: root.caption; font-size: 13px; height: 19px; color: Palette.muted; horizontal-alignment: root.align; }
-    Label { text: root.value; font-size: 16px; height: 22px; font-weight: 700; horizontal-alignment: root.align; }
+    Label { text: root.caption; base-font-size: 13px; height: 19px; color: Palette.muted; horizontal-alignment: root.align; }
+    Label { text: root.value; base-font-size: 16px; height: 22px; font-weight: 700; horizontal-alignment: root.align; }
 }
 
 component PrintCardAction inherits Tile {
@@ -41,7 +41,7 @@ component PrintCardAction inherits Tile {
         caption-label := Label {
             text: root.caption;
             color: root.ink;
-            font-size: 14px;
+            base-font-size: 14px;
             wrap: word-wrap;
         }
     }
@@ -120,7 +120,7 @@ component Marquee inherits Rectangle {
         width: root.scrolling ? root.text-width : root.width;
         text: root.text;
         color: Palette.info;
-        font-size: 16px;
+        base-font-size: 16px;
         font-weight: 700;
     }
     if root.scrolling: Label {
@@ -128,7 +128,7 @@ component Marquee inherits Rectangle {
         width: root.text-width;
         text: root.text;
         color: Palette.info;
-        font-size: 16px;
+        base-font-size: 16px;
         font-weight: 700;
     }
 }
@@ -187,7 +187,7 @@ component NotificationAction inherits Tile {
         width: parent.width - self.x - root.inset;
         text: root.caption;
         color: root.ink;
-        font-size: 14px;
+        base-font-size: 14px;
         font-weight: 500;
         horizontal-alignment: center;
     }
@@ -248,7 +248,7 @@ component NotificationCard inherits Rectangle {
                 Label {
                     text: root.entry.title;
                     color: root.entry.tone;
-                    font-size: 14px;
+                    base-font-size: 14px;
                     font-weight: 700;
                     wrap: word-wrap;
                     overflow: clip;
@@ -257,7 +257,7 @@ component NotificationCard inherits Rectangle {
                 Label {
                     text: root.entry.detail;
                     color: root.entry.tone;
-                    font-size: 14px;
+                    base-font-size: 14px;
                     wrap: word-wrap;
                     overflow: clip;
                 }
@@ -379,7 +379,7 @@ export component Dashboard inherits HorizontalLayout {
                         padding-right: 14px;
                         padding-bottom: root.message != "" ? 8px : 0px;
 
-                        Label { text: root.filename; font-size: 16px; font-weight: 700; height: 48px; }
+                        Label { text: root.filename; base-font-size: 16px; font-weight: 700; height: 48px; }
                         if root.message != "": Notice {
                             message: root.message;
                             dismissed => { root.action("clear-message", ""); }

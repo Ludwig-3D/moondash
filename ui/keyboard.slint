@@ -1,6 +1,6 @@
 import { I18n } from "i18n.slint";
 import { Icons } from "icons.slint";
-import { Palette, Label, Tile } from "widgets.slint";
+import { Palette, Label, Tile, Typography } from "widgets.slint";
 
 component KeyButton inherits Tile {
     in property <bool> action-key;
@@ -84,7 +84,7 @@ export component Keyboard inherits Rectangle {
             spacing: 10px;
 
             if root.title != "": Label {
-                height: 19px; text: root.title; font-size: 15px; font-weight: 700;
+                height: 19px; text: root.title; base-font-size: 15px; font-weight: 700;
                 color: Palette.ink.transparentize(10%);
             }
 
@@ -99,12 +99,12 @@ export component Keyboard inherits Rectangle {
                 if !root.secret || root.value == "": Label {
                     x: 12px; width: parent.width - 24px;
                     text: root.value == "" ? "…" : root.value;
-                    font-size: 16px;
+                    base-font-size: 16px;
                     color: root.value == "" ? Palette.ink.transparentize(55%) : Palette.ink;
                 }
                 if root.secret && root.value != "": TextInput {
                     x: 12px; width: parent.width - 24px;
-                    text: root.value; color: Palette.ink; font-size: 16px;
+                    text: root.value; color: Palette.ink; font-size: 16px * Typography.scale;
                     input-type: password; read-only: true; vertical-alignment: center;
                 }
             }

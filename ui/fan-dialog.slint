@@ -40,7 +40,7 @@ export component FanDialog inherits Rectangle {
             x: root.inset; y: root.compact ? 12px : 24px;
             width: card.width - 2 * root.inset; height: 32px;
             text: root.title;
-            font-size: 24px;
+            base-font-size: 24px;
         }
 
         body := Rectangle {
@@ -89,7 +89,7 @@ export component FanDialog inherits Rectangle {
         if root.error != "": Label {
             x: root.inset; y: footer.y - self.height;
             width: card.width - 2 * root.inset; height: 20px;
-            text: root.error; color: Palette.error; font-size: 13px;
+            text: root.error; color: Palette.error; base-font-size: 13px;
         }
 
         footer := HorizontalLayout {

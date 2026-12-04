@@ -1,5 +1,31 @@
 use serde_json::{Map, Value, json};
 
+pub const MIN_DISPLAY_SCALE: i32 = 75;
+pub const MAX_DISPLAY_SCALE: i32 = 150;
+pub const MIN_FONT_SCALE: i32 = 80;
+pub const MAX_FONT_SCALE: i32 = 120;
+
+pub fn display_scale(config: &Value) -> i32 {
+    scale_percent(
+        &config["styling"]["zoom"],
+        MIN_DISPLAY_SCALE,
+        MAX_DISPLAY_SCALE,
+    )
+}
+
+pub fn font_scale(config: &Value) -> i32 {
+    scale_percent(
+        &config["styling"]["font_scale"],
+        MIN_FONT_SCALE,
+        MAX_FONT_SCALE,
+    )
+}
+
+fn scale_percent(value: &Value, min: i32, max: i32) -> i32 {
+    let factor = value.as_f64().unwrap_or(1.0);
+    ((factor * 100.).round() as i32).clamp(min, max)
+}
+
 pub fn default_config() -> Value {
     json!({
         "websocket": {
@@ -7,6 +33,7 @@ pub fn default_config() -> Value {
         },
         "styling": {
             "zoom": 1.0,
+            "font_scale": 1.0,
             "darkmode": true,
             "primary": "",
             "secondary": "",
@@ -267,6 +294,28 @@ pub fn with_value(text: &str, section: &str, key: &str, value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_scale_loads_saved_zoom_as_a_bounded_percentage() {
+        for (setting, expected) in [("invalid", 100), ("0.5", 75), ("1.236", 124), ("2", 150)] {
+            let config = parse(&format!("[styling]\nzoom: {setting}\n")).unwrap();
+            assert_eq!(display_scale(&config), expected);
+        }
+        assert_eq!(
+            display_scale(&parse("[system]\ndisplay_profile: small\n").unwrap()),
+            100
+        );
+    }
+
+    #[test]
+    fn font_scale_is_independent_of_display_scale() {
+        let config = parse("[styling]\nzoom: 1.25\n").unwrap();
+        assert_eq!(font_scale(&config), 100);
+
+        let config = parse("[styling]\nzoom: 1.25\nfont_scale: 1.10\n").unwrap();
+        assert_eq!(font_scale(&config), 110);
+        assert_eq!(display_scale(&config), 125);
+    }
 
     #[test]
     fn updates_one_setting_without_rewriting_other_sections() {

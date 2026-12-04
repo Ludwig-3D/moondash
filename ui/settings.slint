@@ -1,7 +1,7 @@
-import { ScrollView } from "std-widgets.slint";
+import { ScrollView, Slider } from "std-widgets.slint";
 import { I18n } from "i18n.slint";
 import { Icons } from "icons.slint";
-import { BusyCircle, Palette, Row, Label, Mdi, Tile } from "widgets.slint";
+import { BusyCircle, Palette, Row, Label, Mdi, Tile, Typography } from "widgets.slint";
 import { FadeIn, Motion } from "motion.slint";
 
 export component Toggle inherits Rectangle {
@@ -93,8 +93,74 @@ component SettingSelect inherits SettingField {
     }
 }
 
+component ScaleButton inherits Tile {
+    min-width: 36px;
+    max-width: 36px;
+    height: 40px;
+    accessible-role: button;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+}
+
+component ScaleSetting inherits HorizontalLayout {
+    in property <string> label;
+    in property <int> minimum;
+    in property <int> maximum;
+    in property <int> percent;
+    callback commit(int);
+
+    height: 48px;
+    spacing: 8px;
+
+    function apply(value: int) {
+        root.commit(clamp(value, root.minimum, root.maximum));
+        slider.value = root.percent;
+    }
+
+    changed percent => { slider.value = root.percent; }
+
+    ScaleButton {
+        icon: Icons.minus;
+        cross-axis-self-alignment: center;
+        enabled: root.percent > root.minimum;
+        accessible-label: root.label + " · " + I18n.text("decrease");
+        clicked => { root.apply(root.percent - 5); }
+    }
+    slider := Slider {
+        accessible-label: root.label;
+        minimum: root.minimum;
+        maximum: root.maximum;
+        step: 1;
+        value: root.percent;
+        released(value) => { root.apply(round(value)); }
+    }
+    ScaleButton {
+        icon: Icons.plus;
+        cross-axis-self-alignment: center;
+        enabled: root.percent < root.maximum;
+        accessible-label: root.label + " · " + I18n.text("increase");
+        clicked => { root.apply(root.percent + 5); }
+    }
+    Label {
+        width: 54px;
+        horizontal-alignment: right;
+        text: "\{round(slider.value)}%";
+    }
+}
+
+struct ScaleSlot {
+    x: length,
+    y: length,
+    width: length,
+}
+
 export component ConfigForm inherits Rectangle {
     in property <[Row]> entries;
+    in property <int> display-scale;
+    in property <int> display-scale-min;
+    in property <int> display-scale-max;
+    in property <int> font-scale-min;
+    in property <int> font-scale-max;
     callback action(string, string);
     background: Palette.surface;
     border-radius: 8px;
@@ -107,6 +173,8 @@ export component ConfigForm inherits Rectangle {
     private property <length> menu-y;
     private property <length> menu-width;
     private property <length> menu-height: root.menu-options.length * 40px + 8px;
+    private property <ScaleSlot> display-scale-slot;
+    private property <ScaleSlot> font-scale-slot;
 
     function open-menu(action: string, options: [SettingOption], selected: int, x: length, y: length, width: length) {
         root.menu-options = options;
@@ -188,16 +256,25 @@ export component ConfigForm inherits Rectangle {
                     ];
                     open(options, selected, x, y, width) => { root.open-menu(entry.action, options, selected, x, y, width); }
                 }
-                if entry.action == "config-profile": SettingSelect {
-                    label: entry.title;
-                    selected: entry.argument == "small" ? 1 : entry.argument == "normal" ? 2 : entry.argument == "highres" ? 3 : 0;
-                    options: [
-                        { label: I18n.text("auto"), value: "auto" },
-                        { label: I18n.text("display_profile_small"), value: "small" },
-                        { label: I18n.text("display_profile_normal"), value: "normal" },
-                        { label: I18n.text("display_profile_highres"), value: "highres" },
-                    ];
-                    open(options, selected, x, y, width) => { root.open-menu(entry.action, options, selected, x, y, width); }
+                if entry.action == "config-scale" || entry.action == "config-font-scale": Rectangle {
+                    height: 48px;
+                    horizontal-stretch: 1;
+                    private property <bool> is-font: entry.action == "config-font-scale";
+                    private property <ScaleSlot> slot: {
+                        x: self.absolute-position.x - root.absolute-position.x,
+                        y: self.absolute-position.y - root.absolute-position.y,
+                        width: self.width,
+                    };
+                    changed slot => { self.place-control(); }
+                    init => { self.place-control(); }
+
+                    function place-control() {
+                        if self.is-font {
+                            root.font-scale-slot = self.slot;
+                        } else {
+                            root.display-scale-slot = self.slot;
+                        }
+                    }
                 }
                 if entry.action == "config-renderer": SettingSelect {
                     label: entry.title;
@@ -255,6 +332,27 @@ export component ConfigForm inherits Rectangle {
                 }
             }
         }
+
+    // Keep the sliders above the scrolling surface so it cannot take over a drag.
+    // The slots move with the form and leave room for the controls in each row.
+    Rectangle {
+        width: root.width;
+        height: root.height;
+        clip: true;
+
+        for is-font in [false, true]: ScaleSetting {
+            private property <ScaleSlot> slot: is-font ? root.font-scale-slot : root.display-scale-slot;
+            x: self.slot.x;
+            y: self.slot.y;
+            width: self.slot.width;
+            visible: self.slot.width > 0px;
+            label: I18n.text(is-font ? "font_size" : "display_scale");
+            minimum: is-font ? root.font-scale-min : root.display-scale-min;
+            maximum: is-font ? root.font-scale-max : root.display-scale-max;
+            percent: is-font ? Typography.percent : root.display-scale;
+            commit(percent) => { root.action(is-font ? "config-font-scale" : "config-scale", "\{percent}"); }
+        }
+    }
 
     menu-focus := FocusScope {
         enabled: root.menu-action != "";

@@ -121,16 +121,16 @@ component PositionMap inherits Rectangle {
         Label {
             x: bed.x + bed.width / 2 - 7 * scene.unit; y: bed.y + bed.height + 2 * scene.unit;
             width: 14 * scene.unit; height: 15 * scene.unit;
-            text: "X"; font-size: 10 * scene.unit; font-weight: 700; horizontal-alignment: center;
+            text: "X"; base-font-size: 10 * scene.unit; font-weight: 700; horizontal-alignment: center;
         }
         Label {
             x: bed.x - 14 * scene.unit; y: bed.y + bed.height / 2 - 8 * scene.unit;
             width: 12 * scene.unit; height: 16 * scene.unit;
-            text: "Y"; font-size: 10 * scene.unit; font-weight: 700;
+            text: "Y"; base-font-size: 10 * scene.unit; font-weight: 700;
         }
         Label {
             x: 171 * scene.unit; y: 140 * scene.unit; width: 14 * scene.unit; height: 16 * scene.unit;
-            text: "Z"; font-size: 10 * scene.unit; font-weight: 700; horizontal-alignment: center;
+            text: "Z"; base-font-size: 10 * scene.unit; font-weight: 700; horizontal-alignment: center;
         }
     }
 }
@@ -148,8 +148,8 @@ component CoordinateTile inherits Rectangle {
 
     VerticalLayout {
         padding: 3px;
-        Label { text: root.caption; color: root.tone; font-size: 10px; font-weight: 750; height: 11px; }
-        Label { text: root.value; font-size: 13px; font-weight: 750; }
+        Label { text: root.caption; color: root.tone; base-font-size: 10px; font-weight: 750; height: 11px; }
+        Label { text: root.value; base-font-size: 13px; font-weight: 750; }
     }
 }
 
@@ -158,8 +158,8 @@ component MotionStat inherits HorizontalLayout {
     in property <string> value;
     height: 16px;
     spacing: 5px;
-    Label { text: root.caption; font-size: 11px; color: Palette.muted; horizontal-stretch: 1; }
-    Label { text: root.value; font-size: 13px; font-weight: 700; horizontal-alignment: right; }
+    Label { text: root.caption; base-font-size: 11px; color: Palette.muted; horizontal-stretch: 1; }
+    Label { text: root.value; base-font-size: 13px; font-weight: 700; horizontal-alignment: right; }
 }
 
 component MeterTrack inherits Rectangle {
@@ -185,8 +185,8 @@ component StackStat inherits VerticalLayout {
     horizontal-stretch: 1;
     alignment: center;
     spacing: 1px;
-    Label { text: root.caption; font-size: 10px; color: Palette.muted; height: 12px; }
-    Label { text: root.value; font-size: 13px; font-weight: 730; height: 17px; }
+    Label { text: root.caption; base-font-size: 10px; color: Palette.muted; height: 12px; }
+    Label { text: root.value; base-font-size: 13px; font-weight: 730; height: 17px; }
 }
 
 component HostTile inherits Rectangle {
@@ -282,17 +282,17 @@ export component DashboardStatsCard inherits Rectangle {
                             spacing: 1px;
                             HorizontalLayout {
                                 height: 12px;
-                                Label { text: "CPU"; font-size: 10px; color: Palette.muted; horizontal-stretch: 1; }
+                                Label { text: "CPU"; base-font-size: 10px; color: Palette.muted; horizontal-stretch: 1; }
                                 Label {
-                                    text: root.stats.cpu-temperature; font-size: 10px; font-weight: 700;
+                                    text: root.stats.cpu-temperature; base-font-size: 10px; font-weight: 700;
                                     color: root.stats.cpu-temperature-level == 2 ? Palette.error
                                         : root.stats.cpu-temperature-level == 1 ? Palette.warning : Palette.ink;
                                 }
                             }
                             HorizontalLayout {
                                 height: 15px;
-                                Label { text: I18n.text("stats_load"); font-size: 10px; color: Palette.muted; horizontal-stretch: 1; }
-                                Label { text: root.stats.cpu.value; font-size: 13px; font-weight: 730; }
+                                Label { text: I18n.text("stats_load"); base-font-size: 10px; color: Palette.muted; horizontal-stretch: 1; }
+                                Label { text: root.stats.cpu.value; base-font-size: 13px; font-weight: 730; }
                             }
                             MeterTrack { fraction: root.stats.cpu.fraction; }
                         }

@@ -111,7 +111,7 @@ export component MeshViewDialog inherits Rectangle {
                         width: min(self.preferred-width, parent.width);
                         height: 16px;
                         text: marker.label;
-                        font-size: 12px;
+                        base-font-size: 12px;
                         color: Palette.ink;
                         horizontal-alignment: center;
                     }
@@ -165,7 +165,7 @@ export component MeshViewDialog inherits Rectangle {
                     Label {
                         text: I18n.text("mesh_view_drag");
                         color: Palette.muted;
-                        font-size: 13px;
+                        base-font-size: 13px;
                         wrap: word-wrap;
                         vertical-stretch: 0;
                     }

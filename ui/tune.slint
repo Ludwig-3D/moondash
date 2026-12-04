@@ -29,7 +29,7 @@ component FilamentSensorButton inherits Tile {
     Label {
         x: 6px; width: parent.width - 12px;
         text: root.sensor.name;
-        font-size: 13px;
+        base-font-size: 13px;
         font-weight: 500;
         horizontal-alignment: center;
         wrap: word-wrap;
@@ -76,7 +76,7 @@ export component MotionPanel inherits Rectangle {
                             VerticalLayout {
                                 padding: 8px;
                                 spacing: 5px;
-                                Label { text: control.title; font-size: 12px; color: Palette.muted; }
+                                Label { text: control.title; base-font-size: 12px; color: Palette.muted; }
                                 HorizontalLayout {
                                     spacing: 6px;
                                     if control.active: SpinningFan { ink: control.tone; width: 17px; height: 17px; }
@@ -213,8 +213,8 @@ component CardHeader inherits HorizontalLayout {
     vertical-stretch: 0;
     spacing: 8px;
     Mdi { text: root.icon; font-size: 20px; width: 22px; color: Palette.muted; }
-    Label { text: root.title; font-size: 17px; font-weight: 600; horizontal-stretch: 1; }
-    if root.detail != "": Label { text: root.detail; color: Palette.muted; font-size: 12px; }
+    Label { text: root.title; base-font-size: 17px; font-weight: 600; horizontal-stretch: 1; }
+    if root.detail != "": Label { text: root.detail; color: Palette.muted; base-font-size: 12px; }
     @children
 }
 
@@ -246,11 +246,11 @@ component ValueBox inherits Rectangle {
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
-            Label { text: root.label; color: Palette.muted; font-size: 13px; }
+            Label { text: root.label; color: Palette.muted; base-font-size: 13px; }
         }
         Label {
             text: root.value;
-            font-size: 24px;
+            base-font-size: 24px;
             font-weight: 700;
             color: Palette.ink;
         }

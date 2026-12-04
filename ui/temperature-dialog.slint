@@ -22,13 +22,13 @@ component TemperatureReadout inherits Rectangle {
         Label {
             text: root.caption;
             height: 20px;
-            font-size: 14px;
+            base-font-size: 14px;
             color: Palette.ink.transparentize(30%);
         }
 
         Label {
             text: root.value;
-            font-size: root.setpoint ? 29px : 18px;
+            base-font-size: root.setpoint ? 29px : 18px;
             font-weight: root.setpoint ? 700 : 600;
         }
     }
@@ -72,7 +72,7 @@ export component TemperatureDialog inherits Rectangle {
             width: card.width - 2 * root.inset; height: 32px;
             spacing: 12px;
             Mdi { text: root.icon; width: 30px; font-size: 29px; }
-            Label { text: root.title; font-size: 24px; horizontal-stretch: 1; }
+            Label { text: root.title; base-font-size: 24px; horizontal-stretch: 1; }
         }
 
         body := Rectangle {
@@ -120,7 +120,7 @@ export component TemperatureDialog inherits Rectangle {
             width: card.width - 2 * root.inset; height: 20px;
             text: root.error;
             color: Palette.error;
-            font-size: 13px;
+            base-font-size: 13px;
         }
 
         HorizontalLayout {

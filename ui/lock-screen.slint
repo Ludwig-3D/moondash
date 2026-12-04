@@ -17,7 +17,7 @@ component PinKey inherits Rectangle {
     accessible-label: root.description != "" ? root.description : root.label;
     accessible-action-default => { if root.enabled { root.clicked(); } }
 
-    if root.icon == "": Label { text: root.label; font-size: 24px; horizontal-alignment: center; }
+    if root.icon == "": Label { text: root.label; base-font-size: 24px; horizontal-alignment: center; }
     if root.icon != "": Mdi { text: root.icon; font-size: 24px; horizontal-alignment: center; }
     touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
@@ -120,7 +120,7 @@ component HoldButton inherits Rectangle {
         spacing: 8px;
         alignment: center;
         Mdi { text: root.icon; color: Palette.error; width: 22px; font-size: 20px; }
-        Label { text: root.label; color: Palette.error; font-weight: 600; font-size: 14px; }
+        Label { text: root.label; color: Palette.error; font-weight: 600; base-font-size: 14px; }
     }
     Timer {
         interval: 1s;
@@ -244,11 +244,11 @@ export component LockScreen inherits Rectangle {
 
             Label {
                 text: root.time;
-                font-size: min(96px, root.height * 0.2);
+                base-font-size: min(96px, root.height * 0.2);
                 font-weight: 300;
                 horizontal-alignment: center;
             }
-            Label { text: root.date; font-size: 18px; color: Palette.muted; horizontal-alignment: center; }
+            Label { text: root.date; base-font-size: 18px; color: Palette.muted; horizontal-alignment: center; }
 
             Rectangle { vertical-stretch: 1; min-height: 12px; }
 
@@ -291,12 +291,12 @@ export component LockScreen inherits Rectangle {
                                 Label {
                                     horizontal-stretch: 1;
                                     text: root.printing ? root.print-name : root.status-title;
-                                    font-size: 16px;
+                                    base-font-size: 16px;
                                     font-weight: 600;
                                 }
                                 if root.printing: Label {
                                     text: round(root.progress * 100) + "%";
-                                    font-size: 16px;
+                                    base-font-size: 16px;
                                     font-weight: 600;
                                     color: Palette.accent;
                                 }
@@ -317,7 +317,7 @@ export component LockScreen inherits Rectangle {
                                 text: root.printing && root.remaining != "" && root.remaining != "—"
                                 ? root.remaining + " · " + root.status-detail : root.status-detail;
                                 color: Palette.muted;
-                                font-size: 13px;
+                                base-font-size: 13px;
                             }
                         }
                     }
@@ -342,7 +342,7 @@ export component LockScreen inherits Rectangle {
             Label {
                 text: I18n.text(root.pin-length > 0 ? "lock_swipe_pin" : "lock_swipe");
                 color: Palette.muted;
-                font-size: 15px;
+                base-font-size: 15px;
                 horizontal-alignment: center;
             }
         }
@@ -368,7 +368,7 @@ export component LockScreen inherits Rectangle {
                 alignment: center;
                 spacing: 18px;
                 Mdi { text: Icons.lock-outline; font-size: 40px; height: 44px; color: Palette.accent; horizontal-alignment: center; }
-                Label { text: I18n.text("lock_enter_pin"); font-size: 22px; font-weight: 600; horizontal-alignment: center; }
+                Label { text: I18n.text("lock_enter_pin"); base-font-size: 22px; font-weight: 600; horizontal-alignment: center; }
                 PinDots {
                     count: root.pin.character-count;
                     slots: root.pin-length;
@@ -387,7 +387,7 @@ export component LockScreen inherits Rectangle {
                         text: root.retry;
                         color: Palette.muted;
                         horizontal-alignment: center;
-                        font-size: 14px;
+                        base-font-size: 14px;
                         height: 38px;
                         wrap: word-wrap;
                     }
@@ -441,7 +441,7 @@ export component PinDialog inherits Rectangle {
                 spacing: 16px;
                 Label {
                     text: I18n.text(root.confirming ? "lock_confirm_pin" : "lock_new_pin");
-                    font-size: 21px;
+                    base-font-size: 21px;
                     font-weight: 600;
                     horizontal-alignment: center;
                 }
@@ -449,7 +449,7 @@ export component PinDialog inherits Rectangle {
                 Label {
                     text: root.error != "" ? root.error : I18n.text("lock_pin_hint");
                     color: root.error != "" ? Palette.error : Palette.muted;
-                    font-size: 13px;
+                    base-font-size: 13px;
                     horizontal-alignment: center;
                     wrap: word-wrap;
                 }

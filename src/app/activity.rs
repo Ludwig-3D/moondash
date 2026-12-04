@@ -123,7 +123,8 @@ pub(super) fn setting_name(path: &str) -> &str {
         "styling.primary" => "Primary theme color",
         "styling.secondary" => "Secondary theme color",
         "system.language" => "Language",
-        "system.display_profile" => "Display profile",
+        "styling.zoom" => "Display scale",
+        "styling.font_scale" => "Font size",
         "system.use_idle_timeout" => "Display idle timeout",
         "system.idle_timeout" => "Idle timeout duration",
         "system.lock_mode" => "Lock screen",
@@ -158,12 +159,8 @@ pub(super) fn setting_value(path: &str, config: &serde_json::Value) -> Option<St
         "system.renderer" => crate::renderer::Renderer::from_setting(config)
             .setting_name()
             .into(),
-        "system.display_profile" => {
-            match value.as_str().or_else(|| config["styling"][key].as_str()) {
-                Some(profile @ ("small" | "normal" | "highres")) => profile.into(),
-                _ => "Auto".into(),
-            }
-        }
+        "styling.zoom" => format!("{}%", crate::config::display_scale(config)),
+        "styling.font_scale" => format!("{}%", crate::config::font_scale(config)),
         "styling.primary" | "styling.secondary" => {
             let defaults = crate::theme::theme_defaults(
                 config["styling"]["darkmode"].as_bool().unwrap_or(true),

@@ -87,7 +87,7 @@ export component ColorPicker inherits Rectangle {
                 accessible-action-default => { if !root.busy { root.close(); } }
                 clicked => { root.close(); }
             }
-            Label { text: root.title; font-size: 20px; horizontal-stretch: 1; }
+            Label { text: root.title; base-font-size: 20px; horizontal-stretch: 1; }
             if root.busy: Spinner { width: 24px; height: 24px; }
         }
     }
@@ -112,7 +112,7 @@ export component ColorPicker inherits Rectangle {
 
             if root.extras.length > 0: VerticalLayout {
                 spacing: 12px;
-                Label { text: root.extras-title; font-size: 18px; height: 22px; }
+                Label { text: root.extras-title; base-font-size: 18px; height: 22px; }
                 SwatchGrid {
                     colors: root.extras;
                     selected: root.selected;
@@ -125,7 +125,7 @@ export component ColorPicker inherits Rectangle {
 
             if root.extras.length > 0: Label {
                 text: I18n.text("other_colors");
-                font-size: 18px;
+                base-font-size: 18px;
                 height: 22px;
             }
 

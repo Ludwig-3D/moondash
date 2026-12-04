@@ -1,7 +1,7 @@
 import { I18n } from "i18n.slint";
 import { ScrollView, Spinner } from "std-widgets.slint";
 import { Icons } from "icons.slint";
-import { Label, Mdi, Palette, Row, Tile } from "widgets.slint";
+import { Label, Mdi, Palette, Row, Tile, Typography } from "widgets.slint";
 import { Toggle } from "settings.slint";
 
 component Meta inherits HorizontalLayout {
@@ -95,7 +95,7 @@ export component PrintDialog inherits Rectangle {
                     spacing: 8px;
                     Label {
                         text: root.title;
-                        font-size: 16px; font-weight: 700;
+                        base-font-size: 16px; font-weight: 700;
                         wrap: word-wrap;
                     }
                     if !root.folder: HorizontalLayout {
@@ -141,7 +141,7 @@ export component PrintDialog inherits Rectangle {
                                 y: parent.height - self.height;
                                 height: 40px;
                                 background: tool.lane-color;
-                                Label { text: tool.lane; color: tool.lane-ink; horizontal-alignment: center; font-weight: 700; font-size: 14px; }
+                                Label { text: tool.lane; color: tool.lane-ink; horizontal-alignment: center; font-weight: 700; base-font-size: 14px; }
                             }
                             TouchArea { enabled: !root.busy; clicked => { root.action("print-tool", tool.name); } }
                         }
@@ -168,7 +168,7 @@ export component PrintDialog inherits Rectangle {
                     spacing: 14px;
                     Label {
                         text: root.folder ? I18n.text("folder_actions") : I18n.text("file_actions");
-                        font-size: 18px; font-weight: 600; height: 32px;
+                        base-font-size: 18px; font-weight: 600; height: 32px;
                     }
                     Rectangle { height: 7px; }
                     Tile {
@@ -188,7 +188,7 @@ export component PrintDialog inherits Rectangle {
                     HorizontalLayout {
                         spacing: 10px; height: 34px;
                         Mdi { text: Icons.folder-move-outline; width: 24px; }
-                        Label { text: I18n.text("move_file"); font-size: 18px; font-weight: 600; horizontal-stretch: 1; }
+                        Label { text: I18n.text("move_file"); base-font-size: 18px; font-weight: 600; horizontal-stretch: 1; }
                     }
                     Label { text: I18n.text("destination_folder"); color: Palette.muted; }
                     Tile {
@@ -211,7 +211,7 @@ export component PrintDialog inherits Rectangle {
                         Mdi { text: Icons.delete-outline; width: 24px; color: Palette.error; }
                         Label {
                             text: root.folder ? I18n.text("delete_folder_question") : I18n.text("delete_g_code_file_question");
-                            font-size: 17px; font-weight: 600; horizontal-stretch: 1;
+                            base-font-size: 17px; font-weight: 600; horizontal-stretch: 1;
                         }
                     }
                     Rectangle {
@@ -235,7 +235,7 @@ export component PrintDialog inherits Rectangle {
 
                 if root.detail != "": Text {
                     text: root.detail; color: Palette.error;
-                    font-size: 13px; wrap: word-wrap;
+                    font-size: 13px * Typography.scale; wrap: word-wrap;
                 }
 
                 HorizontalLayout {
@@ -314,7 +314,7 @@ export component FolderPicker inherits Rectangle {
                 height: 28px;
                 spacing: 10px;
                 Mdi { text: Icons.folder-open-outline; width: 26px; }
-                Label { text: I18n.text("destination_folder"); font-size: 18px; font-weight: 600; horizontal-stretch: 1; }
+                Label { text: I18n.text("destination_folder"); base-font-size: 18px; font-weight: 600; horizontal-stretch: 1; }
             }
             HorizontalLayout {
                 height: 49px;

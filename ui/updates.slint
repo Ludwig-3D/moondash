@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { I18n } from "i18n.slint";
 import { Icons } from "icons.slint";
-import { BusyCircle, Label, Mdi, Palette, Tile } from "widgets.slint";
+import { BusyCircle, Label, Mdi, Palette, Tile, Typography } from "widgets.slint";
 
 export struct UpdateService {
     key: string,
@@ -66,7 +66,7 @@ export component UpdatesPanel inherits Rectangle {
                 spacing: 8px;
                 Label {
                     horizontal-stretch: 1;
-                    font-size: 18px;
+                    base-font-size: 18px;
                     text: (root.loading && root.services.length == 0) || !root.online
                         ? I18n.text("software_updates") : root.title;
                 }
@@ -138,16 +138,16 @@ export component UpdatesPanel inherits Rectangle {
                             horizontal-stretch: 1;
                             alignment: center;
                             spacing: 3px;
-                            Label { text: service.name; font-weight: 600; font-size: 16px; }
+                            Label { text: service.name; font-weight: 600; base-font-size: 16px; }
                             HorizontalLayout {
                                 alignment: start;
                                 spacing: 5px;
-                                Label { text: service.current; color: Palette.muted; font-size: 13px; }
+                                Label { text: service.current; color: Palette.muted; base-font-size: 13px; }
                                 if service.remote != "": Mdi {
                                     text: Icons.arrow-right; color: Palette.muted; width: 15px; font-size: 14px;
                                 }
                                 if service.remote != "": Label {
-                                    text: service.remote; color: Palette.muted; font-size: 13px;
+                                    text: service.remote; color: Palette.muted; base-font-size: 13px;
                                 }
                             }
                         }
@@ -192,7 +192,7 @@ export component UpdatesPanel inherits Rectangle {
                                             text: service.dirty ? Icons.alert-outline : service.available ? Icons.update : Icons.check-circle-outline;
                                             color: status-button.status-ink;
                                         }
-                                        Label { text: status-button.status.to-uppercase(); color: status-button.status-ink; font-size: 12px; }
+                                        Label { text: status-button.status.to-uppercase(); color: status-button.status-ink; base-font-size: 12px; }
                                     }
                                     button-touch := TouchArea {
                                         enabled: service.available && !service.dirty && service.valid
@@ -226,12 +226,12 @@ component UpdateVersion inherits Rectangle {
         Label {
             text: root.caption;
             color: root.highlighted ? Palette.accent : Palette.muted;
-            font-size: 12px;
+            base-font-size: 12px;
         }
         Label {
             text: root.version;
             color: root.highlighted ? Palette.accent : Palette.ink;
-            font-size: 17px;
+            base-font-size: 17px;
             font-weight: 600;
             wrap: char-wrap;
         }
@@ -257,7 +257,7 @@ component UpdateDetailRow inherits VerticalLayout {
     VerticalLayout {
         padding-top: 9px;
         padding-bottom: 9px;
-        Label { text: root.value; wrap: word-wrap; font-size: 14px; }
+        Label { text: root.value; wrap: word-wrap; base-font-size: 14px; }
     }
 }
 
@@ -298,7 +298,7 @@ export component UpdateDetailsDialog inherits Rectangle {
             Mdi { text: Icons.update; width: 28px; font-size: 26px; }
             Label {
                 text: root.details.name;
-                font-size: 24px;
+                base-font-size: 24px;
                 horizontal-stretch: 1;
                 accessible-role: text;
             }
@@ -313,7 +313,7 @@ export component UpdateDetailsDialog inherits Rectangle {
                     padding-right: 10px;
                     spacing: 5px;
                     Mdi { text: root.status-icon; color: root.status-tone; width: 16px; font-size: 15px; }
-                    Label { text: root.status-text; color: root.status-tone; font-size: 13px; font-weight: 600; overflow: clip; }
+                    Label { text: root.status-text; color: root.status-tone; base-font-size: 13px; font-weight: 600; overflow: clip; }
                 }
             }
         }
@@ -404,7 +404,7 @@ export component UpdateDetailsDialog inherits Rectangle {
                 fill: Palette.accent.transparentize(86%);
                 ink: Palette.accent;
                 clicked => { root.confirmed(); }
-                update-label := Text { text: I18n.text("update"); font-size: 14px; visible: false; }
+                update-label := Text { text: I18n.text("update"); font-size: 14px * Typography.scale; visible: false; }
             }
         }
     }
@@ -438,7 +438,7 @@ export component UpdateProgressDialog inherits Rectangle {
                 Mdi { text: Icons.update; width: 24px; }
                 Label {
                     text: I18n.text("update_progress_title");
-                    font-size: 22px;
+                    base-font-size: 22px;
                     horizontal-stretch: 1;
                 }
                 Rectangle {
@@ -453,7 +453,7 @@ export component UpdateProgressDialog inherits Rectangle {
 
             if root.application != "": Label {
                 text: root.application;
-                font-size: 14px;
+                base-font-size: 14px;
             }
             Rectangle {
                 vertical-stretch: 1;
@@ -473,7 +473,7 @@ export component UpdateProgressDialog inherits Rectangle {
                             text: I18n.text("update_preparing");
                             color: Palette.muted;
                         }
-                        for message in root.messages: Label { text: message; wrap: word-wrap; font-size: 12px; }
+                        for message in root.messages: Label { text: message; wrap: word-wrap; base-font-size: 12px; }
                     }
                 }
             }

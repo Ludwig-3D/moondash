@@ -9,8 +9,8 @@ use crate::icons;
 use crate::print_files::{self, array};
 use crate::{
     ColorSwatch, FilamentSensor, HistoryStatus, I18n, InfoRow, Lane, McuResource, Moondash, Motion,
-    Notification, Palette, PrintTool, ResourceMetric, Row, ShortcutOption, TabItem, UpdateDetails,
-    UpdateService, WifiEntry, config, input_idle, locale,
+    Notification, Palette, PrintTool, ResourceMetric, Row, ShortcutOption, TabItem, Typography,
+    UpdateDetails, UpdateService, WifiEntry, config, input_idle, locale,
     logging::Change,
     mesh_view,
     moonraker::{self, Call, Event},
@@ -284,6 +284,10 @@ pub fn start(
 
     ui.global::<I18n>()
         .on_lookup(|key, german| locale::text(key.as_str(), german).into());
+    ui.set_display_scale_min(config::MIN_DISPLAY_SCALE);
+    ui.set_display_scale_max(config::MAX_DISPLAY_SCALE);
+    ui.set_font_scale_min(config::MIN_FONT_SCALE);
+    ui.set_font_scale_max(config::MAX_FONT_SCALE);
     state.borrow_mut().load_config(ui, true);
     runtime.spawn(moonraker::run(endpoint_rx, calls_rx, events_tx));
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
@@ -549,6 +553,11 @@ impl State {
             &self.config["styling"]["secondary"],
             secondary,
         ));
+        ui.set_display_scale(config::display_scale(&self.config));
+        ui.global::<Typography>()
+            .set_percent(config::font_scale(&self.config));
+        ui.window().request_redraw();
+        // Older configurations used display profiles to choose the print-file grid.
         let profile = self.config["system"]["display_profile"]
             .as_str()
             .or_else(|| self.config["styling"]["display_profile"].as_str())
@@ -3203,16 +3212,8 @@ impl State {
                     system["language"].as_str().unwrap_or("auto"),
                     "",
                 ));
-                rows.push(row(
-                    tr(ui, "display_profile"),
-                    "",
-                    "config-profile",
-                    system["display_profile"]
-                        .as_str()
-                        .or_else(|| styling["display_profile"].as_str())
-                        .unwrap_or("auto"),
-                    "",
-                ));
+                rows.push(row(tr(ui, "display_scale"), "", "config-scale", "", ""));
+                rows.push(row(tr(ui, "font_size"), "", "config-font-scale", "", ""));
                 rows.push(row(
                     tr(ui, "renderer"),
                     "",
@@ -4172,8 +4173,28 @@ impl State {
                     self.change_setting(ui, argument, if value { "true" } else { "false" });
                 }
             }
-            "config-profile" if matches!(argument, "auto" | "small" | "normal" | "highres") => {
-                self.change_setting(ui, "system.display_profile", argument);
+            "config-scale" | "config-font-scale" => {
+                let (path, min, max, current) = if action == "config-scale" {
+                    (
+                        "styling.zoom",
+                        config::MIN_DISPLAY_SCALE,
+                        config::MAX_DISPLAY_SCALE,
+                        config::display_scale(&self.config),
+                    )
+                } else {
+                    (
+                        "styling.font_scale",
+                        config::MIN_FONT_SCALE,
+                        config::MAX_FONT_SCALE,
+                        config::font_scale(&self.config),
+                    )
+                };
+                if let Ok(percent) = argument.parse::<i32>()
+                    && (min..=max).contains(&percent)
+                    && percent != current
+                {
+                    self.change_setting(ui, path, &format!("{:.2}", percent as f64 / 100.));
+                }
             }
             "config-renderer" if matches!(argument, "auto" | "vulkan" | "software") => {
                 if let Err(error) = self.save_setting(ui, "system.renderer", argument) {
@@ -4681,7 +4702,6 @@ impl State {
             "wifi-saved" | "wifi-hidden"
                 if matches!(ui.get_network_job().as_str(), "" | "network") =>
             {
-                ui.set_network_error("".into());
                 fade_dialog_out(ui);
                 ui.set_network_ssid("".into());
                 ui.set_network_password("".into());
@@ -4704,7 +4724,6 @@ impl State {
                     .find(|item| item["ssid"].as_str() == Some(argument))
                     .is_some_and(|item| item["secured"].as_bool() == Some(true));
                 if secured && !saved {
-                    ui.set_network_error("".into());
                     ui.set_network_ssid(argument.into());
                     ui.set_network_password("".into());
                     ui.set_network_password_title(
@@ -4744,11 +4763,14 @@ impl State {
                     };
                     fade_dialog_out(ui);
                     ui.set_network_dialog(back.into());
-                    ui.set_network_error("".into());
                     ui.set_network_password("".into());
                     ui.set_network_ssid("".into());
                     ui.set_keyboard_target("".into());
                 }
+            }
+            "network-dismiss-error" => {
+                fade_dialog_out(ui);
+                ui.set_network_error("".into());
             }
             "sleep" => {
                 if std::env::var_os("WAYLAND_DISPLAY").is_some() {
@@ -5440,12 +5462,6 @@ impl State {
                 .into(),
         );
         ui.set_network_wifi_ip(wifi["connectedIp"].as_str().unwrap_or_default().into());
-        ui.set_network_wifi_error(
-            self.network["wifi-error"]
-                .as_str()
-                .unwrap_or_default()
-                .into(),
-        );
 
         let wifi_entries = |field| {
             array(&wifi[field])
@@ -5551,6 +5567,7 @@ impl State {
         if action == "network" && ui.get_network_job() != "network" {
             return;
         }
+        let target = ui.get_network_job_target();
         ui.set_network_job("".into());
         ui.set_network_job_target("".into());
         if action != "network" {
@@ -5567,7 +5584,25 @@ impl State {
                     self.network["wifi"]["scannedNetworks"] = json!([]);
                     self.update_network_models(ui);
                 }
-                ui.set_network_error(error.into());
+                let message =
+                    if action == "wired-on" && error.to_ascii_lowercase().contains("no carrier") {
+                        tr(ui, "network_wired_no_carrier")
+                    } else {
+                        network_error_details(&error)
+                    };
+                let title = match action {
+                    "wired-on" => "network_wired_enable_failed",
+                    "wired-off" => "network_wired_disable_failed",
+                    "wifi-on" => "network_wifi_enable_failed",
+                    "wifi-off" => "network_wifi_disable_failed",
+                    "wifi-scan" => "network_wifi_scan_failed",
+                    "wifi-forget" => "network_wifi_forget_failed",
+                    "wifi-connect" | "wifi-hidden-password" => "network_wifi_connect_failed",
+                    _ => "network_refresh_failed",
+                };
+                ui.set_network_error_title(tr(ui, title).into());
+                ui.set_network_error_target(target);
+                ui.set_network_error(message.into());
                 return;
             }
         };
@@ -5589,6 +5624,26 @@ impl State {
             ui.set_web_qr(url.as_deref().map_or_else(Image::default, web_qr));
             ui.set_web_url(url.unwrap_or_default().into());
         }
+        if self.page == "settings" && self.tab == "network" && ui.get_network_error().is_empty() {
+            let errors = [
+                ("wifi-error", "wi_fi"),
+                ("wired-error", "wired"),
+                ("can-error", "can_bus"),
+            ]
+            .into_iter()
+            .filter(|(key, _)| result[key] != self.network[key])
+            .filter_map(|(key, label)| {
+                result[key]
+                    .as_str()
+                    .map(|error| format!("{}\n{}", tr(ui, label), network_error_details(error)))
+            })
+            .collect::<Vec<_>>();
+            if !errors.is_empty() {
+                ui.set_network_error_title(tr(ui, "network_refresh_failed").into());
+                ui.set_network_error_target("".into());
+                ui.set_network_error(errors.join("\n\n").into());
+            }
+        }
         self.network = result;
         self.update_network_models(ui);
         self.set_network_status(ui, self.network["status"].clone());
@@ -5606,13 +5661,11 @@ impl State {
 
     fn network_action(&self, ui: &Moondash, action: &str, argument: &str, password: &str) {
         let job = ui.get_network_job();
-        if !(job.is_empty() || (job == "network" && action == "wifi-scan"))
+        if !ui.get_network_error().is_empty()
+            || !(job.is_empty() || (job == "network" && action == "wifi-scan"))
             || (action == "network" && !ui.get_network_dialog().is_empty())
         {
             return;
-        }
-        if action != "network" {
-            ui.set_network_error("".into());
         }
         if action == "wifi-scan" {
             ui.set_network_scan_cached(false);
@@ -5634,7 +5687,9 @@ impl State {
             let result = match action.as_str() {
                 "network" => Ok(()),
                 "wifi-on" | "wifi-off" => network::set_wifi_enabled(action == "wifi-on").await,
-                "wired-on" | "wired-off" => network::set_wired_interface_enabled(argument, action == "wired-on").await,
+                "wired-on" | "wired-off" => {
+                    network::set_wired_interface_enabled(argument, action == "wired-on").await
+                }
                 "wifi-connect" => network::connect_to_wifi(argument, password).await,
                 "wifi-hidden-password" => network::connect_hidden_wifi(argument, password).await,
                 "wifi-forget" => network::forget_saved_wifi(argument).await,
@@ -5644,12 +5699,36 @@ impl State {
                 let _ = tx.send(Background::Reply(tag, Err(error)));
                 return;
             }
-            let (ip, wifi, wired, can, status) = tokio::join!(network::get_primary_ip_address(), network::get_wifi_settings(),
-                network::get_wired_settings(), network::get_canbus_settings(), network::get_network_status());
-            let wifi_error = wifi.as_ref().err().cloned();
-            let data = json!({"ip": ip.ok(), "wifi": wifi.ok(), "wifi-error": wifi_error, "wired": wired.ok(), "can": can.ok(), "status": status.ok()});
+            let (ip, wifi, wired, can, status) = tokio::join!(
+                network::get_primary_ip_address(),
+                network::get_wifi_settings(),
+                network::get_wired_settings(),
+                network::get_canbus_settings(),
+                network::get_network_status()
+            );
+            let data = json!({
+                "ip": ip.ok(),
+                "wifi-error": wifi.as_ref().err(),
+                "wifi": wifi.as_ref().ok(),
+                "wired-error": wired.as_ref().err(),
+                "wired": wired.as_ref().ok(),
+                "can-error": can.as_ref().err(),
+                "can": can.as_ref().ok(),
+                "status": status.ok(),
+            });
             let _ = tx.send(Background::Reply(tag, Ok(data)));
         });
+    }
+}
+
+fn network_error_details(error: &str) -> &str {
+    match error.split_once(':') {
+        Some((kind, message))
+            if kind.starts_with("org.freedesktop.") && !message.trim().is_empty() =>
+        {
+            message.trim()
+        }
+        _ => error,
     }
 }
 
@@ -6093,10 +6172,24 @@ fn slide_direction(from: (&str, &str), to: (&str, &str)) -> (i32, i32) {
 mod tests {
     use super::{
         filament_sensor_name, format_speed_percent, klipper_message, listed_heater,
-        slide_direction, warning_messages,
+        network_error_details, slide_direction, warning_messages,
     };
     use crate::tools::public_device;
     use serde_json::json;
+
+    #[test]
+    fn network_error_details_remove_the_dbus_error_name() {
+        assert_eq!(
+            network_error_details(
+                "org.freedesktop.NetworkManager.UnknownConnection: Device has no carrier"
+            ),
+            "Device has no carrier"
+        );
+        assert_eq!(
+            network_error_details("Connection failed: timed out"),
+            "Connection failed: timed out"
+        );
+    }
 
     #[test]
     fn slide_direction_follows_rail_and_tab_order() {

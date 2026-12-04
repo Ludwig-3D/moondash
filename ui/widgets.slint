@@ -1,5 +1,11 @@
 import { I18n } from "i18n.slint";
 import { Motion } from "motion.slint";
+
+export global Typography {
+    in property <int> percent: 100;
+    out property <float> scale: percent / 100;
+}
+
 export global Palette {
     in property <bool> dark: true;
     in property <color> accent: #2196f3;
@@ -32,6 +38,9 @@ export struct Row {
 }
 
 export component Label inherits Text {
+    // At zero, Slint uses the window's default font size.
+    in property <length> base-font-size;
+    font-size: root.base-font-size * Typography.scale;
     color: Palette.ink;
     vertical-alignment: center;
     overflow: elide;
@@ -120,7 +129,7 @@ export component Tile inherits Rectangle {
         }
         if root.label != "": Label {
             text: root.label;
-            font-size: 14px;
+            base-font-size: 14px;
             color: root.enabled ? root.ink : root.ink.transparentize(65%);
         }
     }
@@ -136,7 +145,7 @@ export component Tile inherits Rectangle {
         if root.label != "": Label {
             text: root.label;
             horizontal-alignment: center;
-            font-size: 14px;
+            base-font-size: 14px;
             color: root.enabled ? root.ink : root.ink.transparentize(65%);
         }
     }
@@ -185,7 +194,7 @@ component TabButton inherits Rectangle {
             text: root.label;
             horizontal-alignment: center;
             color: root.active ? Palette.accent : touch.has-hover ? Palette.ink : Palette.muted;
-            font-size: 14px;
+            base-font-size: 14px;
             font-weight: root.active ? 600 : 500;
             animate color { duration: Motion.tab; }
         }

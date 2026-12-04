@@ -60,7 +60,7 @@ component AccelerationEditor inherits Rectangle {
             x: root.inset; y: root.compact ? 12px : 24px;
             width: card.width - 2 * root.inset; height: 32px;
             text: I18n.text("acceleration");
-            font-size: 24px;
+            base-font-size: 24px;
         }
 
         body := Rectangle {
@@ -80,10 +80,10 @@ component AccelerationEditor inherits Rectangle {
                     padding-right: 14px;
                     alignment: center;
 
-                    Label { text: "mm/s²"; font-size: 14px; color: Palette.muted; }
+                    Label { text: "mm/s²"; base-font-size: 14px; color: Palette.muted; }
                     Label {
                         text: root.editing ? (root.entry == "" ? "—" : root.entry) : (root.current == "" ? "—" : root.current);
-                        font-size: root.compact ? 24px : 29px;
+                        base-font-size: root.compact ? 24px : 29px;
                         font-weight: 700;
                         overflow: elide;
                     }
@@ -160,7 +160,7 @@ export component SpeedDialog inherits Rectangle {
             width: card.width - 2 * root.inset;
             height: 32px;
             text: I18n.text("print_speed");
-            font-size: 24px;
+            base-font-size: 24px;
         }
 
         body := Rectangle {
@@ -220,7 +220,7 @@ export component SpeedDialog inherits Rectangle {
             width: card.width - 2 * root.inset; height: 20px;
             text: root.error;
             color: Palette.error;
-            font-size: 13px;
+            base-font-size: 13px;
         }
 
         footer := HorizontalLayout {
@@ -249,8 +249,8 @@ export component SpeedDialog inherits Rectangle {
                     padding-left: 10px;
                     padding-right: 10px;
                     alignment: center;
-                    Label { text: acceleration-field.title; font-size: 12px; color: Palette.muted; }
-                    Label { text: acceleration-field.value; font-size: 14px; font-weight: 600; overflow: elide; }
+                    Label { text: acceleration-field.title; base-font-size: 12px; color: Palette.muted; }
+                    Label { text: acceleration-field.value; base-font-size: 14px; font-weight: 600; overflow: elide; }
                 }
 
                 hit := TouchArea {

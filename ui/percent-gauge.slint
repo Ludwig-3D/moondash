@@ -96,7 +96,7 @@ export component PercentGauge inherits Rectangle {
         x: (160px + 77px * cos(angle)) * root.scale - self.width / 2;
         y: (125px + 77px * sin(angle)) * root.scale - self.height / 2;
         text: "" + tick;
-        font-size: 13px * root.scale;
+        base-font-size: 13px * root.scale;
         font-weight: 600;
         horizontal-alignment: center;
         color: root.red-zone && tick >= 300 ? root.red-zone-color : Palette.muted;
@@ -139,7 +139,7 @@ export component PercentGauge inherits Rectangle {
         height: 36px * root.scale;
         text: root.readout;
         horizontal-alignment: center;
-        font-size: min(31px, 186px / max(1, root.readout.character-count)) * root.scale;
+        base-font-size: min(31px, 186px / max(1, root.readout.character-count)) * root.scale;
         font-weight: 700;
     }
 }
@@ -247,7 +247,7 @@ export component RangeGauge inherits Rectangle {
         x: (160px + 77px * cos(angle)) * root.scale - self.width / 2;
         y: (125px + 77px * sin(angle)) * root.scale - self.height / 2;
         text: "" + tick;
-        font-size: 13px * root.scale;
+        base-font-size: 13px * root.scale;
         font-weight: 600;
         horizontal-alignment: center;
         color: tick < root.warn-low || tick > root.warn-high ? root.red
@@ -291,7 +291,7 @@ export component RangeGauge inherits Rectangle {
         height: 36px * root.scale;
         text: root.readout;
         horizontal-alignment: center;
-        font-size: min(31px, 186px / max(1, root.readout.character-count)) * root.scale;
+        base-font-size: min(31px, 186px / max(1, root.readout.character-count)) * root.scale;
         font-weight: 700;
         color: Palette.ink;
     }
@@ -336,7 +336,7 @@ export component GaugeStepButton inherits Rectangle {
         text: root.caption;
         horizontal-alignment: center;
         font-weight: 600;
-        font-size: 17px;
+        base-font-size: 17px;
         color: !root.enabled ? Palette.muted : root.accent ? Palette.accent : Palette.ink;
     }
 

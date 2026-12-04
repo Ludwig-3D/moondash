@@ -46,7 +46,7 @@ component MeshGraphCard inherits Rectangle {
                 height: 22px;
                 alignment: center;
                 spacing: 9px;
-                Label { text: root.mesh-low; font-size: 12px; color: Palette.muted; }
+                Label { text: root.mesh-low; base-font-size: 12px; color: Palette.muted; }
                 Rectangle {
                     width: 112px;
                     height: 6px;
@@ -55,7 +55,7 @@ component MeshGraphCard inherits Rectangle {
                     background: root.mesh-low == root.mesh-high ? #c8c8c8
                         : @linear-gradient(90deg, #3264ff 0%, #50c878 33%, #ffdc50 66%, #ff5046 100%);
                 }
-                Label { text: root.mesh-high; font-size: 12px; color: Palette.muted; }
+                Label { text: root.mesh-high; base-font-size: 12px; color: Palette.muted; }
             }
         }
         if root.mesh.width == 0: VerticalLayout {
@@ -88,7 +88,7 @@ component MeshProfilesCard inherits Rectangle {
         spacing: 8px;
         Label {
             text: I18n.text("bed_mesh_profiles");
-            font-size: 16px;
+            base-font-size: 16px;
             font-weight: 600;
             height: 28px;
         }
@@ -144,7 +144,7 @@ component MeshProfilesCard inherits Rectangle {
                                     Label {
                                         text: entry.detail == "--" ? entry.detail : entry.detail + " mm";
                                         color: Palette.muted;
-                                        font-size: 12px;
+                                        base-font-size: 12px;
                                     }
                                 }
                             }
@@ -266,7 +266,7 @@ component WebcamPanel inherits Rectangle {
                 fps-label := Label {
                     text: "\{root.fps} " + I18n.text("webcam_fps_unit");
                     color: #ffffff;
-                    font-size: 12px;
+                    base-font-size: 12px;
                     horizontal-alignment: center;
                 }
             }
@@ -287,7 +287,7 @@ component WebcamPanel inherits Rectangle {
                         text: I18n.text(root.loading ? "loading_webcams"
                             : root.status == "empty" ? "no_webcams" : "webcam_preview_unavailable");
                         color: #ffffff;
-                        font-size: 14px;
+                        base-font-size: 14px;
                     }
                 }
             }
@@ -396,7 +396,7 @@ export component ToolsPanel inherits Rectangle {
                         Label {
                             text: root.title;
                             horizontal-stretch: 1;
-                            font-size: 21px;
+                            base-font-size: 21px;
                             font-weight: 700;
                         }
                     }
@@ -484,7 +484,7 @@ export component ToolsPanel inherits Rectangle {
                             text: entry.title;
                             horizontal-stretch: 1;
                             font-weight: 600;
-                            font-size: 16px;
+                            base-font-size: 16px;
                         }
                         Mdi { text: Icons.chevron-right; width: 22px; font-size: 18px; color: Palette.muted; }
                     }
@@ -567,7 +567,7 @@ export component ToolsPanel inherits Rectangle {
                                     Label { text: I18n.text("target_temperature"); color: Palette.muted; horizontal-alignment: center; }
                                     Label {
                                         text: (root.pid-target == "" ? "0" : root.pid-target) + "°C";
-                                        font-size: 24px;
+                                        base-font-size: 24px;
                                         font-weight: 700;
                                         horizontal-alignment: center;
                                     }
@@ -580,7 +580,7 @@ export component ToolsPanel inherits Rectangle {
                                 VerticalLayout {
                                     alignment: center;
                                     Label { text: I18n.text("current_temperature"); color: Palette.muted; horizontal-alignment: center; }
-                                    Label { text: root.pid-current + "°C"; font-size: 24px; font-weight: 700; horizontal-alignment: center; }
+                                    Label { text: root.pid-current + "°C"; base-font-size: 24px; font-weight: 700; horizontal-alignment: center; }
                                 }
                             }
                             Label { text: I18n.text("heater"); color: Palette.muted; }

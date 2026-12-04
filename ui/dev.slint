@@ -1,7 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { I18n } from "i18n.slint";
 import { Icons } from "icons.slint";
-import { Palette, Label, Mdi, Tile, TabBar } from "widgets.slint";
+import { Palette, Label, Mdi, Tile, TabBar, Typography } from "widgets.slint";
 
 export struct InfoRow {
     label: string,
@@ -47,7 +47,7 @@ component JsonRowView inherits Rectangle {
         Text {
             text: root.node.key;
             font-family: "Noto Sans Mono";
-            font-size: 13px;
+            font-size: 13px * Typography.scale;
             color: Palette.accent;
             vertical-alignment: center;
             overflow: elide;
@@ -56,7 +56,7 @@ component JsonRowView inherits Rectangle {
         Text {
             text: ":";
             font-family: "Noto Sans Mono";
-            font-size: 13px;
+            font-size: 13px * Typography.scale;
             color: Palette.muted;
             vertical-alignment: center;
         }
@@ -64,7 +64,7 @@ component JsonRowView inherits Rectangle {
             horizontal-stretch: 1;
             text: root.node.value;
             font-family: "Noto Sans Mono";
-            font-size: 13px;
+            font-size: 13px * Typography.scale;
             vertical-alignment: center;
             overflow: elide;
             color: root.node.kind == "string" ? Palette.success
@@ -94,7 +94,7 @@ component InfoCardView inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             Mdi { text: root.card.icon; font-size: 20px; width: 22px; color: Palette.accent; }
-            Label { text: root.card.title; font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
+            Label { text: root.card.title; base-font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
         }
         Rectangle { height: 1px; background: Palette.divider; }
         for row in root.card.rows: HorizontalLayout {
@@ -103,14 +103,14 @@ component InfoCardView inherits Rectangle {
                 width: 118px;
                 text: row.label;
                 color: Palette.muted;
-                font-size: 13px;
+                base-font-size: 13px;
                 vertical-alignment: top;
             }
             Text {
                 horizontal-stretch: 1;
                 text: row.value;
                 color: Palette.ink;
-                font-size: 13px;
+                font-size: 13px * Typography.scale;
                 horizontal-alignment: right;
                 wrap: word-wrap;
             }
@@ -133,13 +133,13 @@ component DisplayCard inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             Mdi { text: Icons.lock-outline; font-size: 20px; width: 22px; color: Palette.accent; }
-            Label { text: I18n.text("dev_display_card"); font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
+            Label { text: I18n.text("dev_display_card"); base-font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
         }
         Rectangle { height: 1px; background: Palette.divider; }
         for row in root.rows: HorizontalLayout {
             spacing: 12px;
-            Label { width: 118px; text: row.label; color: Palette.muted; font-size: 13px; }
-            Label { horizontal-stretch: 1; text: row.value; font-size: 13px; horizontal-alignment: right; }
+            Label { width: 118px; text: row.label; color: Palette.muted; base-font-size: 13px; }
+            Label { horizontal-stretch: 1; text: row.value; base-font-size: 13px; horizontal-alignment: right; }
         }
         HorizontalLayout {
             padding-top: 6px;
@@ -179,13 +179,13 @@ component SimulationCard inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             Mdi { text: Icons.printer-3d; font-size: 20px; width: 22px; color: Palette.accent; }
-            Label { text: I18n.text("dev_simulation_card"); font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
+            Label { text: I18n.text("dev_simulation_card"); base-font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
         }
         Rectangle { height: 1px; background: Palette.divider; }
         Text {
             text: I18n.text("dev_simulation_hint");
             color: Palette.muted;
-            font-size: 13px;
+            font-size: 13px * Typography.scale;
             wrap: word-wrap;
         }
         Tile {
@@ -227,13 +227,13 @@ component NetworkSimCard inherits Rectangle {
         HorizontalLayout {
             spacing: 8px;
             Mdi { text: Icons.wifi; font-size: 20px; width: 22px; color: Palette.accent; }
-            Label { text: I18n.text("dev_network_card"); font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
+            Label { text: I18n.text("dev_network_card"); base-font-size: 16px; font-weight: 600; horizontal-stretch: 1; }
         }
         Rectangle { height: 1px; background: Palette.divider; }
         Text {
             text: I18n.text("dev_network_hint");
             color: Palette.muted;
-            font-size: 13px;
+            font-size: 13px * Typography.scale;
             wrap: word-wrap;
         }
         for options in [
@@ -296,7 +296,7 @@ export component DevPanel inherits Rectangle {
 
         HorizontalLayout {
             spacing: 8px;
-            Label { text: I18n.text("app_store"); font-size: 19px; font-weight: 600; }
+            Label { text: I18n.text("app_store"); base-font-size: 19px; font-weight: 600; }
             if root.afc-available: VerticalLayout {
                 alignment: center;
                 Rectangle {
@@ -306,7 +306,7 @@ export component DevPanel inherits Rectangle {
                     HorizontalLayout {
                         padding-left: 10px;
                         padding-right: 10px;
-                        Label { text: I18n.text("afc_available"); color: #ffffff; font-size: 12px; }
+                        Label { text: I18n.text("afc_available"); color: #ffffff; base-font-size: 12px; }
                     }
                 }
             }

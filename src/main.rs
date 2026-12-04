@@ -190,6 +190,7 @@ fn run(
     renderer.select(options.fullscreen, &trackpad)?;
     let ui = Moondash::new()?;
     trackpad.attach(&ui);
+    renderer::watch_display_scale(&ui);
     let _ = rustls::crypto::ring::default_provider().install_default();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)

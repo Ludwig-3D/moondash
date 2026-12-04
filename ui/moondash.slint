@@ -7,7 +7,7 @@ import "fonts/NotoSans-Bold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
 import { LineEdit, TextEdit, ScrollView } from "std-widgets.slint";
 import { Icons } from "icons.slint";
-import { Palette, Row, Label, Mdi, Tile, TabBar, TabItem, RailButton } from "widgets.slint";
+import { Palette, Row, Label, Mdi, Tile, TabBar, TabItem, RailButton, Typography } from "widgets.slint";
 import { FadeIn, Motion, SnapshotFade, Wipe } from "motion.slint";
 import { LockScreen, PinDialog } from "lock-screen.slint";
 import { DashboardStats, StatsAxis, StatsUsage } from "dashboard-stats.slint";
@@ -23,7 +23,7 @@ import { StartupScreen } from "startup-screen.slint";
 import { Keyboard } from "keyboard.slint";
 import { PrintDialog, FolderPicker, PrintTool } from "print-dialogs.slint";
 import { ConfigForm } from "settings.slint";
-import { NetworkPanel, WifiDialogs, WifiEntry } from "network-settings.slint";
+import { NetworkErrorDialog, NetworkPanel, WifiDialogs, WifiEntry } from "network-settings.slint";
 import { ColorPicker, ColorSwatch } from "color-picker.slint";
 import { ToolsPanel } from "tools.slint";
 import { UpdatesPanel, UpdateDetailsDialog, UpdateDetails, UpdateProgressDialog, UpdateService } from "updates.slint";
@@ -31,7 +31,7 @@ import { ShortcutsPanel, ShortcutEditor, ShortcutOption } from "shortcuts.slint"
 import { MeshMarker, MeshViewDialog } from "mesh-view.slint";
 import { ResourceMetric, McuResource, HistoryStatus, ResourcesPanel } from "resources.slint";
 import { DevPanel, InfoCard, InfoRow, JsonRow } from "dev.slint";
-export { I18n, Motion, Palette, Row, TabItem, Lane, AfcUnit, PrintTool, ColorSwatch, Notification, FilamentSensor, WifiEntry, MeshMarker, ResourceMetric, McuResource, HistoryStatus, ShortcutOption, UpdateDetails, UpdateService, DashboardStats, StatsAxis, StatsUsage, InfoCard, InfoRow, JsonRow }
+export { I18n, Motion, Palette, Typography, Row, TabItem, Lane, AfcUnit, PrintTool, ColorSwatch, Notification, FilamentSensor, WifiEntry, MeshMarker, ResourceMetric, McuResource, HistoryStatus, ShortcutOption, UpdateDetails, UpdateService, DashboardStats, StatsAxis, StatsUsage, InfoCard, InfoRow, JsonRow }
 
 component RowList inherits ScrollView {
     in property <[Row]> rows;
@@ -55,7 +55,7 @@ component RowList inherits ScrollView {
                     horizontal-stretch: 1;
                     alignment: center;
                     Label { text: row.title; font-weight: 500; }
-                    if row.detail != "": Label { text: row.detail; color: Palette.muted; font-size: 12px; }
+                    if row.detail != "": Label { text: row.detail; color: Palette.muted; base-font-size: 12px; }
                 }
                 if row.alternate != "": Tile {
                     label: row.alternate-button;
@@ -82,10 +82,15 @@ export component Moondash inherits Window {
     min-width: 460px;
     min-height: 300px;
     background: Palette.background;
-    default-font-size: 15px;
+    default-font-size: 15px * Typography.scale;
     default-font-family: "Noto Sans";
 
     in property <bool> dark: true;
+    in property <int> display-scale: 100;
+    in property <int> display-scale-min;
+    in property <int> display-scale-max;
+    in property <int> font-scale-min;
+    in property <int> font-scale-max;
 
     in property <bool> online;
     in property <bool> connected-once;
@@ -178,7 +183,6 @@ export component Moondash inherits Window {
     in property <bool> network-wifi-enabled;
     in property <string> network-connected-ssid;
     in property <string> network-wifi-ip;
-    in property <string> network-wifi-error;
     in property <[Row]> network-wired;
     in property <[Row]> network-can;
     in property <[WifiEntry]> network-scanned;
@@ -187,6 +191,8 @@ export component Moondash inherits Window {
     in property <string> network-job;
     in property <string> network-job-target;
     in property <string> network-error;
+    in property <string> network-error-title;
+    in property <string> network-error-target;
     in property <string> network-dialog;
     in property <string> network-password-title;
     in-out property <string> network-ssid;
@@ -251,7 +257,7 @@ export component Moondash inherits Window {
     in property <int> dialog-fade-serial;
     out property <bool> dialog-visible: root.dialog-mode != "" || root.update-dialog != "" || root.folder-picker
         || root.print-lane-picker || root.afc-dialog != "" || root.network-dialog != "" || root.shortcut-editor || root.tool-mesh-3d-open
-        || root.keyboard-target != "" || root.pin-dialog;
+        || root.keyboard-target != "" || root.pin-dialog || root.network-error != "";
     in-out property <string> tab: "motion";
     in property <string> tool-view;
     in property <int> tool-direction;
@@ -543,6 +549,11 @@ export component Moondash inherits Window {
                         width: parent.width;
                         height: parent.height;
                         entries: root.rows;
+                        display-scale: root.display-scale;
+                        display-scale-min: root.display-scale-min;
+                        display-scale-max: root.display-scale-max;
+                        font-scale-min: root.font-scale-min;
+                        font-scale-max: root.font-scale-max;
                         action(name, argument) => { root.action(name, argument); }
                     }
 
@@ -553,8 +564,6 @@ export component Moondash inherits Window {
                         wifi-enabled: root.network-wifi-enabled;
                         ssid: root.network-connected-ssid;
                         wifi-ip: root.network-wifi-ip;
-                        wifi-error: root.network-wifi-error;
-                        operation-error: root.network-dialog == "" ? root.network-error : "";
                         job: root.network-job;
                         wired: root.network-wired;
                         can: root.network-can;
@@ -933,7 +942,7 @@ export component Moondash inherits Window {
                     HorizontalLayout {
                         spacing: 9px;
                         Mdi { text: root.dialog-icon; font-size: 26px; width: 28px; }
-                        Label { text: root.dialog-title; font-size: 21px; font-weight: 600; horizontal-stretch: 1; }
+                        Label { text: root.dialog-title; base-font-size: 21px; font-weight: 600; horizontal-stretch: 1; }
                     }
                     HorizontalLayout {
                         vertical-stretch: 1;
@@ -952,7 +961,7 @@ export component Moondash inherits Window {
                                     Label { text: I18n.text("target"); color: Palette.muted; }
                                     Label {
                                         text: (root.dialog-value == "" ? "0" : root.dialog-value) + root.dialog-unit;
-                                        font-size: 29px; color: Palette.accent; font-weight: 700;
+                                        base-font-size: 29px; color: Palette.accent; font-weight: 700;
                                     }
                                 }
                             }
@@ -965,7 +974,7 @@ export component Moondash inherits Window {
                                     padding: 10px;
                                     alignment: center;
                                     Label { text: I18n.text("current"); color: Palette.muted; }
-                                    Label { text: root.dialog-current; font-size: 21px; font-weight: 600; }
+                                    Label { text: root.dialog-current; base-font-size: 21px; font-weight: 600; }
                                 }
                             }
 
@@ -977,7 +986,7 @@ export component Moondash inherits Window {
                                     padding: 10px;
                                     alignment: center;
                                     Label { text: I18n.text("maximum"); color: Palette.muted; }
-                                    Label { text: root.dialog-limit; font-size: 21px; font-weight: 600; }
+                                    Label { text: root.dialog-limit; base-font-size: 21px; font-weight: 600; }
                                 }
                             }
                         }
@@ -1012,7 +1021,7 @@ export component Moondash inherits Window {
                         height: 36px;
                         padding-right: -8px;
                         spacing: 8px;
-                        Label { text: root.dialog-detail; color: Palette.muted; font-size: 13px; horizontal-stretch: 1; }
+                        Label { text: root.dialog-detail; color: Palette.muted; base-font-size: 13px; horizontal-stretch: 1; }
                         if root.dialog-unit == " mm": Tile {
                             width: 64px;
                             label: ".";
@@ -1072,7 +1081,7 @@ export component Moondash inherits Window {
                         Label {
                             horizontal-stretch: 1;
                             text: root.dialog-title;
-                            font-size: 20px;
+                            base-font-size: 20px;
                             font-weight: 500;
                             wrap: word-wrap;
                         }
@@ -1080,7 +1089,7 @@ export component Moondash inherits Window {
                     if root.dialog-detail != "": Text {
                         text: root.dialog-detail;
                         color: Palette.muted;
-                        font-size: 14px;
+                        font-size: 14px * Typography.scale;
                         wrap: word-wrap;
                     }
                     if root.dialog-image.width > 0: Image { source: root.dialog-image; image-fit: contain; height: 100px; }
@@ -1130,7 +1139,7 @@ export component Moondash inherits Window {
                             label: root.dialog-confirm-label;
                             confirm-label-width := Text {
                                 text: root.dialog-confirm-label;
-                                font-size: 14px;
+                                font-size: 14px * Typography.scale;
                                 visible: false;
                             }
                             fill: (root.dialog-danger ? Palette.error : Palette.accent).transparentize(86%);
@@ -1166,7 +1175,6 @@ export component Moondash inherits Window {
             mode: root.network-dialog;
             job: root.network-job;
             job-target: root.network-job-target;
-            error: root.network-error;
             ssid: root.network-ssid;
             password: root.network-password;
             password-title: root.network-password-title;
@@ -1278,6 +1286,16 @@ export component Moondash inherits Window {
             erase => { root.keyboard-erase("folder-name"); }
             accepted => { root.close-keyboard(); }
             dismissed => { root.close-keyboard(); }
+        }
+    }
+
+    if root.network-error != "" && !root.locked: FadeIn {
+        from-y: 12px;
+        NetworkErrorDialog {
+            title: root.network-error-title;
+            target: root.network-error-target;
+            detail: root.network-error;
+            close => { root.action("network-dismiss-error", ""); }
         }
     }
 

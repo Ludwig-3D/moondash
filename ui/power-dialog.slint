@@ -44,7 +44,7 @@ component PowerTile inherits Rectangle {
         Label {
             height: 31px;
             text: root.option.label;
-            font-size: 13px;
+            base-font-size: 13px;
             font-weight: 600;
             color: root.enabled ? root.option.tone : Palette.muted;
             horizontal-alignment: center;
@@ -98,7 +98,7 @@ export component PowerDialog inherits Rectangle {
             spacing: 12px;
             Label {
                 text: I18n.text("power_options");
-                font-size: 21px;
+                base-font-size: 21px;
                 font-weight: 600;
                 height: 28px;
             }

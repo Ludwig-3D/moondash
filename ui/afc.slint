@@ -77,7 +77,7 @@ component LaneChip inherits Rectangle {
         x: 10px;
         text: root.lane.name;
         color: root.lane.ink;
-        font-size: 13px;
+        base-font-size: 13px;
         font-weight: 600;
     }
 }
@@ -210,14 +210,14 @@ export component AfcPanel inherits HorizontalLayout {
                     Label {
                         text: lane.material;
                         color: lane.ink;
-                        font-size: 20px;
+                        base-font-size: 20px;
                         font-weight: 600;
                         horizontal-alignment: center;
                     }
                     if lane.has-filament && lane.weight != "": Label {
                         text: lane.weight;
                         color: lane.ink;
-                        font-size: 12px;
+                        base-font-size: 12px;
                         font-weight: 500;
                         horizontal-alignment: center;
                     }
@@ -371,7 +371,7 @@ component LaneChoice inherits Rectangle {
         Label {
             text: root.lane.name;
             color: root.lane.ink;
-            font-size: 13px;
+            base-font-size: 13px;
             font-weight: 700;
             horizontal-alignment: center;
         }
@@ -402,7 +402,7 @@ component LaneChoice inherits Rectangle {
         Label {
             text: root.lane.has-filament ? root.lane.material : "—";
             color: root.lane.ink;
-            font-size: 17px;
+            base-font-size: 17px;
             font-weight: 600;
             horizontal-alignment: center;
             wrap: word-wrap;
@@ -410,13 +410,13 @@ component LaneChoice inherits Rectangle {
         if root.lane.has-filament && root.lane.weight != "": Label {
             text: root.lane.weight;
             color: root.lane.ink;
-            font-size: 12px;
+            base-font-size: 12px;
             horizontal-alignment: center;
         }
         if root.show-map && root.lane.map != "": Label {
             text: root.lane.map;
             color: root.lane.ink;
-            font-size: 12px;
+            base-font-size: 12px;
             font-weight: 600;
             horizontal-alignment: center;
         }
@@ -465,7 +465,7 @@ component AfcDialogCard inherits Rectangle {
             height: 36px;
             spacing: 12px;
             Mdi { text: root.icon; width: 28px; font-size: 26px; }
-            Label { text: root.title; font-size: 24px; }
+            Label { text: root.title; base-font-size: 24px; }
             if root.show-chip: LaneChip { lane: root.lane; y: 5px; }
             Rectangle { horizontal-stretch: 1; }
         }
@@ -485,7 +485,7 @@ component AfcDialogCard inherits Rectangle {
             height: 22px;
             text: root.error;
             color: Palette.error;
-            font-size: 13px;
+            base-font-size: 13px;
         }
 
         HorizontalLayout {
@@ -518,7 +518,7 @@ component AfcDialogCard inherits Rectangle {
 }
 
 component SectionLabel inherits Label {
-    font-size: 12px;
+    base-font-size: 12px;
     font-weight: 600;
     color: Palette.muted;
     height: 16px;
@@ -585,7 +585,7 @@ export component AfcLaneDialog inherits Rectangle {
                     Label {
                         text: root.lane.name;
                         color: root.lane-ink;
-                        font-size: 13px;
+                        base-font-size: 13px;
                         font-weight: 700;
                         horizontal-alignment: center;
                     }
@@ -598,7 +598,7 @@ export component AfcLaneDialog inherits Rectangle {
                     Label {
                         text: root.material == "" ? "—" : root.material;
                         color: root.lane-ink;
-                        font-size: 26px;
+                        base-font-size: 26px;
                         font-weight: 700;
                         horizontal-alignment: center;
                     }
@@ -689,7 +689,7 @@ export component AfcLaneDialog inherits Rectangle {
                     Label {
                         horizontal-stretch: 2;
                         text: root.weight < 0 ? "— g" : root.weight + " g";
-                        font-size: 24px;
+                        base-font-size: 24px;
                         font-weight: 700;
                         horizontal-alignment: center;
                     }
@@ -796,7 +796,7 @@ export component AfcSpoolDialog inherits Rectangle {
                         Mdi { text: Icons.cancel; width: 18px; font-size: 18px; color: root.destination == "NONE" ? Palette.accent : Palette.ink; }
                         Label {
                             text: I18n.text("afc_spool_disabled");
-                            font-size: 14px;
+                            base-font-size: 14px;
                             color: root.destination == "NONE" ? Palette.accent : Palette.ink;
                         }
                         if root.destination == "NONE": Mdi { text: Icons.check; width: 18px; font-size: 18px; color: Palette.accent; }

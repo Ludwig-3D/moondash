@@ -84,6 +84,10 @@ install_service() {
   "$SCRIPTPATH/generateService.sh" --app_config="$MCCONFIGFILE" --service_suffix="${MCSERVICENAME#moondash_}"
 }
 
+install_polkit_rules() {
+  "$SCRIPTPATH/installPolkitRules.sh" --service_suffix="${MCSERVICENAME#moondash_}"
+}
+
 install_labwc_config() {
   if [[ -x "$SCRIPTPATH/installLabwcConfig.sh" ]]; then
     "$SCRIPTPATH/installLabwcConfig.sh" --app_config="$MCCONFIGFILE"
@@ -98,6 +102,7 @@ setup_custom_apt_repo
 install_packages
 modify_user
 install_labwc_config
+install_polkit_rules
 install_service
 
 ok_msg "Installation finished. Reboot is recommended."

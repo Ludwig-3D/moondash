@@ -472,7 +472,8 @@ export component Dashboard inherits HorizontalLayout {
                         icon-size: 30px;
                         stacked: true;
                         border-radius: 0px;
-                        enabled: root.ready;
+                        // The network button also works while Moonraker is disconnected.
+                        enabled: root.ready || control.action == "open-network";
                         ink: control.tone;
                         clicked => { root.action(control.action, control.argument); }
                     }

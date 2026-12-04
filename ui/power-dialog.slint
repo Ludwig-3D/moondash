@@ -8,6 +8,8 @@ struct PowerOption {
     icon: string,
     tone: color,
     tinted: bool,
+    // Handled by the host directly (systemd-logind), so it works without Moonraker.
+    host: bool,
 }
 
 component PowerTile inherits Rectangle {
@@ -68,12 +70,12 @@ export component PowerDialog inherits Rectangle {
     callback close();
 
     private property <[PowerOption]> options: [
-        { action: "shutdown", label: I18n.text("shut_down"), icon: Icons.power, tone: Palette.error, tinted: true },
-        { action: "reboot", label: I18n.text("reboot"), icon: Icons.restart, tone: Palette.warning, tinted: true },
+        { action: "shutdown", label: I18n.text("shut_down"), icon: Icons.power, tone: Palette.error, tinted: true, host: true },
+        { action: "reboot", label: I18n.text("reboot"), icon: Icons.restart, tone: Palette.warning, tinted: true, host: true },
         { action: "restart-klipper", label: I18n.text("restart_klipper"), icon: Icons.refresh, tone: Palette.ink, tinted: false },
         { action: "restart-firmware", label: I18n.text("restart_firmware"), icon: Icons.chip, tone: Palette.info, tinted: true },
     ];
-    private property <bool> available: root.online && !root.printing && !root.busy;
+    private property <bool> available: !root.printing && !root.busy;
     private property <string> status: root.error != "" ? root.error
         : !root.online ? I18n.text("moonraker_is_disconnected")
         : root.printing ? I18n.text("power_print_in_progress") : "";
@@ -110,7 +112,7 @@ export component PowerDialog inherits Rectangle {
                     width: card.tile-width;
                     height: card.tile-height;
                     option: option;
-                    enabled: root.available;
+                    enabled: root.available && (option.host || root.online);
                     busy: root.busy && root.selection == option.action;
                     selected => { root.select(option.action); }
                 }

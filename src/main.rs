@@ -1,5 +1,6 @@
 mod app;
 mod config;
+mod host_power;
 mod icons;
 mod input_idle;
 mod locale;

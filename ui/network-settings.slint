@@ -379,7 +379,7 @@ export component WifiDialogs inherits Rectangle {
                 height: 32px;
                 spacing: 10px;
                 Label { text: root.title; base-font-size: 20px; font-weight: 500; horizontal-stretch: 1; }
-                if root.scanning: BusyCircle { width: 24px; height: 24px; }
+                if root.scanning: BusyCircle { width: 24px; height: 24px; cross-axis-self-alignment: center; }
             }
             if root.scan-notice != "": Label {
                 height: 26px;
@@ -426,7 +426,7 @@ export component WifiDialogs inherits Rectangle {
                                 }
                             }
                             if !root.saved-list && root.job == "wifi-connect" && root.job-target == network.ssid:
-                                BusyCircle { width: 24px; height: 24px; }
+                                BusyCircle { width: 24px; height: 24px; cross-axis-self-alignment: center; }
                             if !root.saved-list && !(root.job == "wifi-connect" && root.job-target == network.ssid) && network.secured:
                                 Mdi { text: Icons.lock; width: 24px; font-size: 18px; }
                             if root.saved-list: HorizontalLayout {

@@ -2587,8 +2587,6 @@ fn display_size(bytes: u64) -> String {
 
 fn power_request(action: &str) -> Option<(&'static str, &'static str)> {
     match action {
-        "shutdown" => Some(("machine.shutdown", "shutdown")),
-        "reboot" => Some(("machine.reboot", "reboot")),
         "restart-klipper" => Some(("printer.restart", "restart")),
         "restart-firmware" => Some(("printer.firmware_restart", "restart")),
         _ => None,
@@ -3849,17 +3847,40 @@ impl State {
     }
 
     fn confirm_power(&self, ui: &Moondash) {
-        if !self.online || ui.get_power_busy() || ui.get_update_print_blocked() {
+        if ui.get_power_busy() || ui.get_update_print_blocked() {
             return;
         }
         let selection = ui.get_power_selection();
+        ui.set_power_error("".into());
+        // Shutdown and reboot go straight to the host, so they work without Moonraker.
+        if matches!(selection.as_str(), "shutdown" | "reboot") {
+            ui.set_power_busy(true);
+            self.host_power(&selection, "power-command");
+            return;
+        }
         let Some((method, _)) = power_request(&selection) else {
             return;
         };
-        ui.set_power_error("".into());
-        if self.try_call(ui, method, json!({}), "power-command") {
+        if self.online && self.try_call(ui, method, json!({}), "power-command") {
             ui.set_power_busy(true);
         }
+    }
+
+    /// Shut down or reboot through systemd-logind; the result comes back as a reply
+    /// with `tag`.
+    fn host_power(&self, action: &str, tag: &str) {
+        log::info!(target: "moondash::ui", "Requested host {action}");
+        let (action, tag) = (action.to_owned(), tag.to_owned());
+        let tx = self.background.clone();
+        self.runtime.spawn(async move {
+            let result = crate::host_power::request(&action)
+                .await
+                .map(|()| Value::Null);
+            if let Err(error) = &result {
+                log::warn!(target: "moondash::ui", "host {action} failed: {error}");
+            }
+            let _ = tx.send(Background::Reply(tag, result));
+        });
     }
 
     fn action(&mut self, ui: &Moondash, action: &str, argument: &str) {
@@ -4014,7 +4035,9 @@ impl State {
                 if ui.get_dialog_mode() == "power" =>
             {
                 // Opening the power menu and picking a tile is deliberate enough; run it.
-                if self.online && !ui.get_update_print_blocked() && !ui.get_power_busy() {
+                // Only the Klipper restarts need Moonraker.
+                let host = matches!(action, "shutdown" | "reboot");
+                if (host || self.online) && !ui.get_update_print_blocked() && !ui.get_power_busy() {
                     ui.set_power_error("".into());
                     ui.set_power_selection(action.into());
                     self.confirm_power(ui);
@@ -4931,7 +4954,8 @@ impl State {
                 format!("BED_MESH_PROFILE REMOVE={}", gcode_arg(&argument)),
             ),
             "save-printer" => self.script(ui, "SAVE_CONFIG"),
-            "restart-klipper" | "restart-firmware" | "reboot" | "shutdown" => {
+            "reboot" | "shutdown" => self.host_power(&action, "host-power"),
+            "restart-klipper" | "restart-firmware" => {
                 if let Some((method, tag)) = power_request(&action) {
                     self.call(ui, method, json!({}), tag);
                 }
@@ -5069,6 +5093,12 @@ impl State {
         };
         if let Some(request) = update_request {
             self.update_reply(ui, request, reply);
+            return;
+        }
+        if tag == "host-power" {
+            if let Err(error) = reply {
+                ui.set_message(error.into());
+            }
             return;
         }
         if tag == "power-command" {

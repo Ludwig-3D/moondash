@@ -254,6 +254,7 @@ export component Moondash inherits Window {
         || root.keyboard-target != "" || root.pin-dialog;
     in-out property <string> tab: "motion";
     in property <string> tool-view;
+    in property <int> tool-direction;
     in property <image> tool-mesh;
     in property <bool> tool-mesh-3d-open;
     in property <image> tool-mesh-3d;
@@ -579,32 +580,40 @@ export component Moondash inherits Window {
                         action(name, argument) => { root.action(name, argument); }
                     }
 
-                    if root.page == "settings" && root.tab == "tools": ToolsPanel {
+                    for tool-key in root.page == "settings" && root.tab == "tools" ? [root.tool-view] : []: Wipe {
                         width: parent.width;
                         height: parent.height;
-                        view: root.tool-view;
-                        title: root.tool-title;
-                        entries: root.rows;
-                        mesh: root.tool-mesh;
-                        mesh-low: root.tool-mesh-low;
-                        mesh-high: root.tool-mesh-high;
-                        mesh-3d-available: root.tool-mesh-3d-available;
-                        pid-target: root.tool-pid-target;
-                        pid-current: root.tool-pid-current;
-                        heater-options: root.tool-heater-options;
-                        heater-index: root.tool-heater-index;
-                        pid-ready: root.tool-pid-ready;
-                        pid-running: root.tool-pid-running;
-                        pid-complete: root.tool-pid-complete;
-                        awake: !root.sleeping;
-                        webcam-frame-tick(width, height) => { root.webcam-frame-tick(width, height); }
-                        webcam-loading: root.tool-webcam-loading;
-                        webcam-status: root.tool-webcam-status;
-                        webcam-fps: root.tool-webcam-fps;
-                        webcam-image: root.tool-image;
-                        webcam-options: root.tool-webcam-options;
-                        webcam-index: root.tool-webcam-index;
-                        action(name, argument) => { root.action(name, argument); }
+                        direction-x: root.tool-direction;
+                        previous: root.transition-snapshot;
+                        window-width: root.width;
+                        window-height: root.height;
+                        ToolsPanel {
+                            width: parent.width;
+                            height: parent.height;
+                            view: root.tool-view;
+                            title: root.tool-title;
+                            entries: root.rows;
+                            mesh: root.tool-mesh;
+                            mesh-low: root.tool-mesh-low;
+                            mesh-high: root.tool-mesh-high;
+                            mesh-3d-available: root.tool-mesh-3d-available;
+                            pid-target: root.tool-pid-target;
+                            pid-current: root.tool-pid-current;
+                            heater-options: root.tool-heater-options;
+                            heater-index: root.tool-heater-index;
+                            pid-ready: root.tool-pid-ready;
+                            pid-running: root.tool-pid-running;
+                            pid-complete: root.tool-pid-complete;
+                            awake: !root.sleeping;
+                            webcam-frame-tick(width, height) => { root.webcam-frame-tick(width, height); }
+                            webcam-loading: root.tool-webcam-loading;
+                            webcam-status: root.tool-webcam-status;
+                            webcam-fps: root.tool-webcam-fps;
+                            webcam-image: root.tool-image;
+                            webcam-options: root.tool-webcam-options;
+                            webcam-index: root.tool-webcam-index;
+                            action(name, argument) => { root.action(name, argument); }
+                        }
                     }
 
                     if root.page == "settings" && root.tab == "host": ResourcesPanel {

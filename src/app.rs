@@ -707,18 +707,12 @@ impl State {
             ui.set_keyboard_target("".into());
         }
         let (page_direction, tab_direction) = slide_direction((&self.page, &self.tab), (page, tab));
-        if (page_direction, tab_direction) != (0, 0) && ui.global::<Motion>().get_enabled() {
-            // Capture the screen being left before it changes, for the Wipe to slide out.
-            match ui.window().take_snapshot() {
-                Ok(pixels) => ui.set_transition_snapshot(Image::from_rgba8(pixels)),
-                Err(error) => {
-                    log::debug!(target: "moondash::ui", "no transition snapshot: {error}");
-                    ui.set_transition_snapshot(Image::default());
-                }
-            }
+        if (page_direction, tab_direction) != (0, 0) {
+            capture_transition_snapshot(ui);
         }
         ui.set_page_direction(page_direction);
         ui.set_tab_direction(tab_direction);
+        ui.set_tool_direction(0);
         self.page = page.into();
         self.tab = tab.into();
         ui.set_page(page.into());
@@ -1078,6 +1072,19 @@ impl State {
         }
     }
 
+    fn navigate_tool(&mut self, ui: &Moondash, view: &str) {
+        if self.tool_view == view {
+            return;
+        }
+        let direction = if capture_transition_snapshot(ui) {
+            if view.is_empty() { -1 } else { 1 }
+        } else {
+            0
+        };
+        ui.set_tool_direction(direction);
+        self.tool_view = view.into();
+    }
+
     fn update_tool_panel(&self, ui: &Moondash) {
         let title = match self.tool_view.as_str() {
             "mesh" => tr(ui, "bed_mesh"),
@@ -1340,6 +1347,7 @@ impl State {
                     self.webcams_pending = false;
                     self.pid_running = false;
                     self.pid_complete = false;
+                    ui.set_tool_direction(0);
                     self.tool_view.clear();
                     self.close_mesh_view(ui);
                     ui.set_tool_image(Image::default());
@@ -3865,7 +3873,7 @@ impl State {
                 Err(error) => ui.set_message(format!("{}: {error}", tr(ui, "save")).into()),
             },
             "tool-mesh" if self.has_bed_mesh() => {
-                self.tool_view = "mesh".into();
+                self.navigate_tool(ui, "mesh");
                 self.render_rows(ui);
             }
             "mesh-open-3d" if self.tool_view == "mesh" && ui.get_tool_mesh_3d_available() => {
@@ -3892,7 +3900,7 @@ impl State {
                         self.select_pid_heater(heater);
                     }
                 }
-                self.tool_view = "pid".into();
+                self.navigate_tool(ui, "pid");
                 self.render_rows(ui);
             }
             "tool-camera" if !self.webcams.is_empty() => {
@@ -3903,15 +3911,15 @@ impl State {
                 {
                     self.webcam_id = self.webcams.first().map(|camera| camera.id.clone());
                 }
-                self.tool_view = "camera".into();
+                self.navigate_tool(ui, "camera");
                 ui.set_tool_image(Image::default());
                 self.refresh_webcam_image(ui);
                 self.render_rows(ui);
             }
             "tools-home" => {
+                self.navigate_tool(ui, "");
                 self.close_mesh_view(ui);
                 self.webcam_feed = None;
-                self.tool_view.clear();
                 ui.set_tool_image(Image::default());
                 self.render_rows(ui);
             }
@@ -5845,6 +5853,23 @@ fn start_display_watcher(
 fn fade_dialog_out(ui: &Moondash) {
     if ui.get_dialog_visible() {
         snapshot_fade(ui);
+    }
+}
+
+fn capture_transition_snapshot(ui: &Moondash) -> bool {
+    if !ui.global::<Motion>().get_enabled() {
+        return false;
+    }
+    match ui.window().take_snapshot() {
+        Ok(pixels) => {
+            ui.set_transition_snapshot(Image::from_rgba8(pixels));
+            true
+        }
+        Err(error) => {
+            log::debug!(target: "moondash::ui", "no transition snapshot: {error}");
+            ui.set_transition_snapshot(Image::default());
+            false
+        }
     }
 }
 

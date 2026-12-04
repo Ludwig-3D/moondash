@@ -2956,9 +2956,9 @@ impl State {
                     .into(),
                 usage: mcu
                     .usage_percent
-                    .map_or_else(|| missing.clone(), |usage| format!("{usage:.1}%"))
+                    .map_or_else(|| missing.clone(), |usage| format!("{usage:.0}%"))
                     .into(),
-                usage_percent: mcu.usage_percent.unwrap_or_default().clamp(0., 100.) as f32,
+                usage_percent: mcu.usage_percent.unwrap_or_default() as f32,
                 has_temperature: mcu.temperature.is_some(),
                 has_usage: mcu.usage_percent.is_some(),
             })

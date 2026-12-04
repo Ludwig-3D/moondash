@@ -65,7 +65,6 @@ pub struct McuMetrics {
     pub name: String,
     pub version: Option<String>,
     pub chipset: Option<String>,
-    pub load_ms: Option<f64>,
     pub usage_percent: Option<f64>,
     pub frequency_hz: Option<f64>,
     pub temperature: Option<f64>,
@@ -227,10 +226,17 @@ pub fn mcu_metrics(status: &Map<String, Value>) -> Vec<McuMetrics> {
         .filter(|(key, _)| key.as_str() == "mcu" || key.starts_with("mcu "))
         .map(|(key, raw)| {
             let name = key.strip_prefix("mcu ").unwrap_or("mcu");
-            let average = first_number(&[&raw["last_stats"]["mcu_task_avg"]]);
-            let deviation = first_number(&[&raw["last_stats"]["mcu_task_stddev"]]);
-            let load_ms = (average.is_some() || deviation.is_some())
-                .then(|| (average.unwrap_or_default() + deviation.unwrap_or_default()) * 1000.);
+            let stats = &raw["last_stats"];
+            let average = first_number(&[&stats["mcu_task_avg"]]);
+            let deviation = first_number(&[&stats["mcu_task_stddev"]]);
+            let usage_percent = average.zip(deviation).map(|(average, deviation)| {
+                if average == 0. || deviation == 0. {
+                    return 0.;
+                }
+                // Match Mainsail's load estimate using its 2.5 ms reference interval.
+                let load = average + (3. * deviation) / 0.0025;
+                normalize_percent(load * 100.).round()
+            });
             McuMetrics {
                 key: key.clone(),
                 name: name.to_owned(),
@@ -247,13 +253,8 @@ pub fn mcu_metrics(status: &Map<String, Value>) -> Vec<McuMetrics> {
                     }
                 },
                 chipset: nonempty_string(&raw["mcu_constants"]["MCU"]),
-                load_ms,
-                usage_percent: first_number(&[&raw["last_stats"]["mcu_awake"]])
-                    .map(|value| normalize_percent(value * 100.)),
-                frequency_hz: first_number(&[
-                    &raw["last_stats"]["freq"],
-                    &raw["mcu_constants"]["CLOCK_FREQ"],
-                ]),
+                usage_percent,
+                frequency_hz: first_number(&[&stats["freq"], &raw["mcu_constants"]["CLOCK_FREQ"]]),
                 temperature: first_number(&[&raw["temperature"]])
                     .or_else(|| temperatures.get(name).copied()),
             }
@@ -435,29 +436,34 @@ mod tests {
         assert_eq!(mcus[0].version.as_deref(), Some("Klipper v2"));
         assert_eq!(mcus[1].temperature, Some(42.));
         assert_eq!(mcus[1].frequency_hz, Some(15_900_000.));
-        assert!(
-            mcus[1]
-                .load_ms
-                .is_some_and(|value| (value - 0.3).abs() < 1e-9)
-        );
-        assert!(
-            mcus[1]
-                .usage_percent
-                .is_some_and(|value| (value - 25.).abs() < 1e-9)
-        );
-        assert_eq!(mcus[0].usage_percent, None);
+        assert_eq!(mcus[1].usage_percent, Some(24.));
+        assert_eq!(mcus[0].usage_percent, Some(12.));
     }
 
     #[test]
     fn mcu_usage_keeps_zero_and_missing_values_distinct() {
         let status: Map<String, Value> = serde_json::from_value(json!({
-            "mcu": {"last_stats": {"mcu_awake": 0.0}},
-            "mcu auxiliary": {"last_stats": {}}
+            "mcu": {"last_stats": {"mcu_task_avg": 0.000089, "mcu_task_stddev": 0.0}},
+            "mcu auxiliary": {"last_stats": {"mcu_task_avg": 0.000089, "mcu_awake": 0.012}}
         }))
         .unwrap();
         let mcus = mcu_metrics(&status);
         assert_eq!(mcus[0].usage_percent, Some(0.));
         assert_eq!(mcus[1].usage_percent, None);
+    }
+
+    #[test]
+    fn mcu_usage_matches_mainsail_for_chamber_sample_and_caps_at_100_percent() {
+        let status: Map<String, Value> = serde_json::from_value(json!({
+            "mcu chamber_mcu": {
+                "last_stats": {"mcu_task_avg": 0.000089, "mcu_task_stddev": 0.000242, "mcu_awake": 0.012}
+            },
+            "mcu saturated": {"last_stats": {"mcu_task_avg": 0.000089, "mcu_task_stddev": 0.001}}
+        }))
+        .unwrap();
+        let mcus = mcu_metrics(&status);
+        assert_eq!(mcus[0].usage_percent, Some(29.));
+        assert_eq!(mcus[1].usage_percent, Some(100.));
     }
 
     #[test]

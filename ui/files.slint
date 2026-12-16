@@ -2,20 +2,61 @@ import { I18n } from "i18n.slint";
 import { Spinner, ScrollView } from "std-widgets.slint";
 import { Icons } from "icons.slint";
 import { Palette, Row, Label, Mdi, Tile } from "widgets.slint";
+import { Motion } from "motion.slint";
+
+component FileSwipeArea inherits TouchArea {
+    callback left-pressed;
+    callback right-pressed;
+    callback released;
+    callback drag-y(length);
+    callback swiped(int);
+    out property <bool> dragged;
+    private property <bool> tracking;
+
+    moved => {
+        let delta-x = self.mouse-x - self.pressed-x;
+        let delta-y = self.mouse-y - self.pressed-y;
+        if self.tracking && (abs(delta-x) > 12px || abs(delta-y) > 12px) {
+            root.dragged = true;
+        }
+        if self.tracking && abs(delta-y) > abs(delta-x) { root.drag-y(delta-y); }
+    }
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down {
+            root.dragged = false;
+            root.tracking = event.button == PointerEventButton.left;
+            if event.button == PointerEventButton.left { root.left-pressed(); }
+            if event.button == PointerEventButton.right { root.right-pressed(); }
+        } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+            let delta-x = self.mouse-x - self.pressed-x;
+            let delta-y = self.mouse-y - self.pressed-y;
+            if event.kind == PointerEventKind.up && root.tracking && root.dragged
+                && abs(delta-y) >= 48px && abs(delta-y) > abs(delta-x) {
+                root.swiped(delta-y < 0px ? 1 : -1);
+            }
+            root.tracking = false;
+            root.released();
+        }
+    }
+}
 
 component FileCard inherits Rectangle {
     in property <Row> item;
+    in property <bool> interactive: true;
+    in property <length> visual-offset;
     callback selected;
     callback context;
-    border-radius: 8px;
-    background: Palette.ink.transparentize(94%);
-    clip: true;
+    callback pressed;
+    callback released;
+    callback drag-y(length);
+    callback swiped(int);
+    background: transparent;
     private property <bool> held;
     private property <bool> tracking;
 
     Timer {
         interval: 550ms;
-        running: root.tracking;
+        running: root.tracking && !touch.dragged;
         triggered => {
             root.tracking = false;
             root.held = true;
@@ -23,73 +64,70 @@ component FileCard inherits Rectangle {
         }
     }
 
-    if root.item.preview.width > 0: Image {
-        source: root.item.preview;
-        width: parent.width;
-        height: parent.height;
-        image-fit: cover;
-    }
+    visual := Rectangle {
+        y: root.visual-offset;
+        width: root.width;
+        height: root.height;
+        border-radius: 8px;
+        background: Palette.ink.transparentize(94%);
+        clip: true;
 
-    if root.item.action == "folder": VerticalLayout {
-        alignment: center;
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 12px;
-        Mdi { text: Icons.folder; height: 48px; font-size: 48px; }
-        Label { text: root.item.title; horizontal-alignment: center; font-weight: 600; wrap: word-wrap; }
-    }
-
-    if root.item.action == "file": Rectangle {
-        if root.item.preview.width == 0 && !root.item.active: Mdi { text: Icons.printer-3d; font-size: 48px; }
-        if root.item.preview.width == 0 && root.item.active: Spinner { width: 32px; height: 32px; }
-
-        Rectangle {
-            y: 0px;
-            height: title.preferred-height + 16px;
-            background: Palette.header;
-            title := Label {
-                x: 10px; y: 8px; width: parent.width - 20px;
-                text: root.item.title; base-font-size: 13px; font-weight: 600; wrap: word-wrap;
-            }
+        if root.item.preview.width > 0: Image {
+            source: root.item.preview;
+            width: parent.width;
+            height: parent.height;
+            image-fit: cover;
         }
 
-        Rectangle {
-            height: 33px;
-            y: parent.height - self.height;
-            background: Palette.header;
-            HorizontalLayout {
-                padding-left: 10px;
-                padding-right: 10px;
-                spacing: 4px;
-                if root.item.detail != "": Mdi { text: Icons.clock-outline; font-size: 14px; width: 14px; color: Palette.muted; }
-                Label { text: root.item.detail; base-font-size: 14px; color: Palette.muted; horizontal-stretch: 1; }
-                if root.item.icon != "": Mdi { text: root.item.icon; font-size: 16px; width: 16px; color: root.item.tone; }
-                if root.item.icon != "": Label { text: root.item.button; base-font-size: 14px; color: root.item.tone; }
-            }
+        if root.item.action == "folder": VerticalLayout {
+            alignment: center;
+            padding-left: 8px;
+            padding-right: 8px;
+            spacing: 12px;
+            Mdi { text: Icons.folder; height: 48px; font-size: 48px; }
+            Label { text: root.item.title; horizontal-alignment: center; font-weight: 600; wrap: word-wrap; }
         }
-    }
 
-    touch := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { if !root.held { root.selected(); } }
-        moved => {
-            if abs(self.mouse-x - self.pressed-x) > 12px || abs(self.mouse-y - self.pressed-y) > 12px {
-                if root.tracking { root.held = true; }
-                root.tracking = false;
-            }
-        }
-        pointer-event(event) => {
-            if event.kind == PointerEventKind.down {
-                root.held = false;
-                if event.button == PointerEventButton.right && root.item.alternate != "" {
-                    root.context();
-                } else if event.button == PointerEventButton.left && root.item.alternate != "" {
-                    root.tracking = true;
+        if root.item.action == "file": Rectangle {
+            if root.item.preview.width == 0 && !root.item.active: Mdi { text: Icons.printer-3d; font-size: 48px; }
+            if root.item.preview.width == 0 && root.item.active: Spinner { width: 32px; height: 32px; }
+
+            Rectangle {
+                y: 0px;
+                height: title.preferred-height + 16px;
+                background: Palette.header;
+                title := Label {
+                    x: 10px; y: 8px; width: parent.width - 20px;
+                    text: root.item.title; base-font-size: 13px; font-weight: 600; wrap: word-wrap;
                 }
-            } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
-                root.tracking = false;
+            }
+
+            Rectangle {
+                height: 33px;
+                y: parent.height - self.height;
+                background: Palette.header;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 4px;
+                    if root.item.detail != "": Mdi { text: Icons.clock-outline; font-size: 14px; width: 14px; color: Palette.muted; }
+                    Label { text: root.item.detail; base-font-size: 14px; color: Palette.muted; horizontal-stretch: 1; }
+                    if root.item.icon != "": Mdi { text: root.item.icon; font-size: 16px; width: 16px; color: root.item.tone; }
+                    if root.item.icon != "": Label { text: root.item.button; base-font-size: 14px; color: root.item.tone; }
+                }
             }
         }
+    }
+
+    touch := FileSwipeArea {
+        enabled: root.interactive;
+        mouse-cursor: pointer;
+        clicked => { if !root.held && !self.dragged { root.selected(); } }
+        left-pressed => { root.held = false; root.pressed(); if root.item.alternate != "" { root.tracking = true; } }
+        right-pressed => { root.held = false; if root.item.alternate != "" { root.context(); } }
+        released => { root.tracking = false; root.released(); }
+        drag-y(delta) => { root.drag-y(delta); }
+        swiped(direction) => { if !root.held { root.swiped(direction); } }
     }
 }
 
@@ -105,7 +143,137 @@ export component FileBrowser inherits Rectangle {
     in-out property <int> page;
     out property <int> capacity: columns * rows;
     private property <bool> compact-header: root.width < 520px;
+    private property <bool> swipe-active;
+    private property <bool> settling;
+    private property <bool> commit-swipe;
+    private property <int> swipe-direction;
+    private property <int> swipe-page;
+    private property <int> swipe-capacity;
+    private property <int> swipe-entry-count;
+    private property <int> entries-version;
+    private property <int> swipe-entries-version;
+    private property <length> swipe-offset;
     callback action(string, string);
+
+    function can-change-page(direction: int) -> bool {
+        return !root.loading && ((direction < 0 && root.page > 0)
+            || (direction > 0 && (root.page + 1) * root.capacity < root.entries.length));
+    }
+
+    function start-swipe() {
+        if !root.settling {
+            root.swipe-active = true;
+            root.swipe-page = root.page;
+            root.swipe-capacity = root.capacity;
+            root.swipe-entry-count = root.entries.length;
+            root.swipe-entries-version = root.entries-version;
+            root.swipe-direction = 0;
+            root.swipe-offset = 0px;
+        }
+    }
+
+    function move-swipe(delta-y: length) {
+        if root.swipe-active && !root.settling {
+            let direction = delta-y < 0px ? 1 : -1;
+            if root.can-change-page(direction) {
+                root.swipe-direction = direction;
+                root.swipe-offset = clamp(delta-y, -grid.height, grid.height);
+            } else {
+                root.swipe-direction = 0;
+                root.swipe-offset = 0px;
+            }
+        }
+    }
+
+    function cancel-page-transition() {
+        root.swipe-active = false;
+        root.settling = false;
+        root.commit-swipe = false;
+        root.swipe-direction = 0;
+        root.swipe-offset = 0px;
+    }
+
+    function finish-swipe() {
+        if root.swipe-active && !root.settling {
+            root.swipe-active = false;
+            if root.swipe-offset != 0px && Motion.page > 0ms {
+                root.commit-swipe = false;
+                root.settling = true;
+                root.swipe-offset = 0px;
+            } else {
+                root.cancel-page-transition();
+            }
+        }
+    }
+
+    function begin-page-turn(direction: int) {
+        if !root.swipe-active { root.start-swipe(); }
+        if root.can-change-page(direction)
+            && root.page == root.swipe-page
+            && root.capacity == root.swipe-capacity
+            && root.entries.length == root.swipe-entry-count
+            && root.entries-version == root.swipe-entries-version {
+            if Motion.page == 0ms {
+                root.cancel-page-transition();
+                root.page += direction;
+                root.action(direction > 0 ? "file-page-next" : "file-page-previous", "");
+            } else {
+                root.swipe-active = true;
+                root.commit-swipe = true;
+                root.swipe-direction = direction;
+                root.settling = true;
+                root.swipe-offset = direction > 0 ? -grid.height : grid.height;
+            }
+        } else {
+            root.cancel-page-transition();
+        }
+    }
+
+    function change-page(direction: int) {
+        if root.can-change-page(direction) && !root.settling {
+            root.start-swipe();
+            root.begin-page-turn(direction);
+        }
+    }
+
+    changed entries => {
+        root.entries-version += 1;
+        if root.settling { root.cancel-page-transition(); }
+    }
+    changed page => {
+        if root.settling && root.page != root.swipe-page { root.cancel-page-transition(); }
+    }
+    changed capacity => {
+        if root.settling { root.cancel-page-transition(); }
+    }
+    changed width => {
+        if root.settling { root.cancel-page-transition(); }
+    }
+    changed height => {
+        if root.settling { root.cancel-page-transition(); }
+    }
+
+    Timer {
+        interval: max(1ms, Motion.page);
+        running: root.settling;
+        triggered => {
+            let direction = root.swipe-direction;
+            let valid = root.commit-swipe
+                && root.page == root.swipe-page
+                && root.capacity == root.swipe-capacity
+                && root.entries.length == root.swipe-entry-count
+                && root.entries-version == root.swipe-entries-version
+                && root.can-change-page(direction);
+            if valid {
+                root.cancel-page-transition();
+                root.page += direction;
+                root.action(direction > 0 ? "file-page-next" : "file-page-previous", "");
+            } else {
+                root.cancel-page-transition();
+            }
+        }
+    }
+    animate swipe-offset { duration: root.settling ? Motion.page : 0ms; easing: ease-out; }
 
     VerticalLayout {
         x: 0px; y: 0px; width: root.width; height: root.height;
@@ -268,10 +436,22 @@ export component FileBrowser inherits Rectangle {
 
         grid := Rectangle {
             vertical-stretch: 1;
+            clip: true;
             private property <length> gap: 16px;
             private property <length> card-width: (self.width - (root.columns - 1) * gap) / root.columns;
             private property <length> card-height: (self.height - (root.rows - 1) * gap) / root.rows;
             private property <int> offset: root.page * root.capacity;
+            cache-rendering-hint: root.settling;
+
+            FileSwipeArea {
+                enabled: !root.settling;
+                width: parent.width;
+                height: parent.height;
+                left-pressed => { root.start-swipe(); }
+                drag-y(delta) => { root.move-swipe(delta); }
+                swiped(direction) => { root.begin-page-turn(direction); }
+                released => { root.finish-swipe(); }
+            }
 
             if root.loading: Spinner { width: 40px; height: 40px; }
             if !root.loading && root.entries.length == 0: Rectangle {
@@ -291,8 +471,25 @@ export component FileBrowser inherits Rectangle {
                 height: grid.card-height;
                 x: mod(index, root.columns) * (grid.card-width + grid.gap);
                 y: floor(index / root.columns) * (grid.card-height + grid.gap);
+                visual-offset: root.swipe-offset;
+                interactive: !root.settling;
+                pressed => { root.start-swipe(); }
+                drag-y(delta) => { root.move-swipe(delta); }
+                released => { root.finish-swipe(); }
                 selected => { root.action(self.item.action, self.item.argument); }
                 context => { root.action("file-context", self.item.argument); }
+                swiped(direction) => { root.begin-page-turn(direction); }
+            }
+            for index in root.swipe-direction != 0 && !root.loading
+                ? clamp(root.entries.length - (grid.offset + root.swipe-direction * root.capacity), 0, root.capacity)
+                : 0: FileCard {
+                item: root.entries[grid.offset + root.swipe-direction * root.capacity + index];
+                width: grid.card-width;
+                height: grid.card-height;
+                x: mod(index, root.columns) * (grid.card-width + grid.gap);
+                y: floor(index / root.columns) * (grid.card-height + grid.gap)
+                    + root.swipe-offset + (root.swipe-direction > 0 ? grid.height : -grid.height);
+                interactive: false;
             }
         }
     }
@@ -303,7 +500,7 @@ export component FileBrowser inherits Rectangle {
         width: 48px;
         height: self.preferred-height;
         spacing: 8px;
-        if root.page > 0: Tile { icon: Icons.chevron-up; height: 48px; border-radius: 24px; clicked => { root.page -= 1; root.action("file-page-previous", ""); } }
-        if (root.page + 1) * root.capacity < root.entries.length: Tile { icon: Icons.chevron-down; height: 48px; border-radius: 24px; clicked => { root.page += 1; root.action("file-page-next", ""); } }
+        if root.page > 0: Tile { icon: Icons.chevron-up; height: 48px; border-radius: 24px; clicked => { root.change-page(-1); } }
+        if (root.page + 1) * root.capacity < root.entries.length: Tile { icon: Icons.chevron-down; height: 48px; border-radius: 24px; clicked => { root.change-page(1); } }
     }
 }

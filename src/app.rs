@@ -2538,6 +2538,41 @@ fn set_model<T: Clone + PartialEq + 'static>(
     }
 }
 
+fn update_card_row(
+    current: &ModelRc<Row>,
+    path: &str,
+    detail: Option<SharedString>,
+    active: Option<bool>,
+    preview: Option<Image>,
+) -> bool {
+    let Some(model) = current.as_any().downcast_ref::<VecModel<Row>>() else {
+        return false;
+    };
+    let Some(index) = (0..model.row_count()).find(|index| {
+        model
+            .row_data(*index)
+            .is_some_and(|entry| entry.argument == path)
+    }) else {
+        return true;
+    };
+    let Some(mut entry) = model.row_data(index) else {
+        return true;
+    };
+    if let Some(detail) = detail {
+        entry.detail = detail;
+    }
+    if let Some(active) = active {
+        entry.active = active;
+    }
+    if let Some(preview) = preview {
+        entry.preview = preview;
+    }
+    if model.row_data(index).as_ref() != Some(&entry) {
+        model.set_row_data(index, entry);
+    }
+    true
+}
+
 fn number(value: &Value) -> Option<f64> {
     value.as_f64().filter(|value| value.is_finite())
 }
@@ -3291,6 +3326,7 @@ impl State {
                     &self.filter,
                     self.file_sort,
                 );
+                let history = print_files::HistoryLookup::new(array(&self.file_history["jobs"]));
                 for row in &mut rows {
                     if let Some(detail) = self.file_details.get(row.argument.as_str()) {
                         row.detail = print_files::estimated_time(detail)
@@ -3298,7 +3334,7 @@ impl State {
                             .into();
                     }
                     if row.action == "file" {
-                        print_files::history(row, array(&self.file_history["jobs"]));
+                        history.apply(row);
                         row.active = self.requested_files.contains(row.argument.as_str())
                             && !self.file_details.contains_key(row.argument.as_str());
                     }
@@ -3551,6 +3587,20 @@ impl State {
         }
         self.update_tool_panel(ui);
         set_model(&ui.get_rows(), &rows, |model| ui.set_rows(model));
+    }
+
+    fn update_file_card(&self, ui: &Moondash, path: &str) {
+        let detail = self.file_details.get(path).map(|metadata| {
+            print_files::estimated_time(metadata)
+                .unwrap_or_default()
+                .into()
+        });
+        let active =
+            Some(self.requested_files.contains(path) && !self.file_details.contains_key(path));
+        let preview = self.file_previews.get(path).cloned();
+        if !update_card_row(&ui.get_rows(), path, detail, active, preview) {
+            self.render_rows(ui);
+        }
     }
 
     fn show_file_details(&mut self, ui: &Moondash, path: &str) {
@@ -5346,7 +5396,7 @@ impl State {
                 format!("thumb:card:{path}"),
             );
             if self.page == "files" {
-                self.render_rows(ui);
+                self.update_file_card(ui, path);
             }
             return;
         }
@@ -5418,7 +5468,7 @@ impl State {
             }
             self.file_details.insert(path.to_owned(), result);
             if self.page == "files" {
-                self.render_rows(ui);
+                self.update_file_card(ui, path);
             }
             return;
         }
@@ -5687,10 +5737,10 @@ impl State {
                         ui.set_dialog_image(image)
                     }
                     Ok(image) if tag.starts_with("card:") => {
-                        self.file_previews
-                            .insert(tag["card:".len()..].to_owned(), image);
+                        let path = &tag["card:".len()..];
+                        self.file_previews.insert(path.to_owned(), image);
                         if self.page == "files" {
-                            self.render_rows(ui);
+                            self.update_file_card(ui, path);
                         }
                     }
                     _ => {}
@@ -6429,15 +6479,211 @@ mod tests {
     use super::{
         DEFAULT_CONFIG, changed_notification_entries, filament_sensor_name, format_speed_percent,
         klipper_message, listed_heater, network_error_details, row, slide_direction, start,
-        warning_messages,
+        update_card_row, warning_messages,
     };
     use crate::tools::public_device;
     use crate::{Moondash, Notification, NotificationLevel};
     use serde_json::json;
-    use slint::Model;
+    use slint::{ComponentHandle, Model, ModelRc, VecModel};
+    use std::{cell::RefCell, rc::Rc, time::Duration};
+
+    #[test]
+    fn card_replies_update_only_the_matching_file_row() {
+        let model = ModelRc::new(VecModel::from(vec![
+            row("first", "", "file", "first.gcode", ""),
+            row("second", "", "file", "second.gcode", ""),
+        ]));
+
+        assert!(update_card_row(
+            &model,
+            "second.gcode",
+            Some("12m".into()),
+            Some(false),
+            None,
+        ));
+
+        let rows: Vec<_> = model.iter().collect();
+        assert_eq!(rows[0].detail, "");
+        assert_eq!(rows[1].detail, "12m");
+        assert!(!rows[1].active);
+    }
+
+    #[test]
+    fn print_file_grid_swipes_change_pages_without_selecting_cards() {
+        use slint::{
+            LogicalPosition, LogicalSize,
+            platform::{PointerEventButton, WindowEvent},
+        };
+
+        i_slint_backend_testing::init_no_event_loop();
+        let animated_ui = Moondash::new().unwrap();
+        animated_ui
+            .window()
+            .set_size(LogicalSize::new(800.0, 480.0));
+        animated_ui.set_connected_once(true);
+        animated_ui.set_page("files".into());
+        animated_ui.set_file_columns_config(2);
+        animated_ui.set_file_rows_config(1);
+        animated_ui.set_file_loading(false);
+        animated_ui.set_file_page(0);
+        animated_ui.set_rows(ModelRc::new(VecModel::from(
+            ["first.gcode", "second.gcode", "third.gcode", "fourth.gcode"]
+                .into_iter()
+                .map(|filename| row(filename, "", "file", filename, ""))
+                .collect::<Vec<_>>(),
+        )));
+        let animated_actions = Rc::new(RefCell::new(Vec::new()));
+        animated_ui.on_action({
+            let actions = animated_actions.clone();
+            move |action, argument| {
+                actions
+                    .borrow_mut()
+                    .push((action.to_string(), argument.to_string()));
+            }
+        });
+        let animated_window = animated_ui.window();
+        let animated_drag = |start: LogicalPosition, end: LogicalPosition| {
+            animated_window.dispatch_event(WindowEvent::PointerMoved { position: start });
+            animated_window.dispatch_event(WindowEvent::PointerPressed {
+                position: start,
+                button: PointerEventButton::Left,
+            });
+            animated_window.dispatch_event(WindowEvent::PointerMoved { position: end });
+            animated_window.dispatch_event(WindowEvent::PointerReleased {
+                position: end,
+                button: PointerEventButton::Left,
+            });
+        };
+        let animated_start = LogicalPosition::new(200.0, 280.0);
+        let animated_end = LogicalPosition::new(200.0, 200.0);
+        animated_drag(animated_start, animated_end);
+        assert_eq!(animated_ui.get_file_page(), 0);
+        assert!(animated_actions.borrow().is_empty());
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
+        assert_eq!(animated_ui.get_file_page(), 1);
+        assert_eq!(
+            &*animated_actions.borrow(),
+            &[("file-page-next".into(), "".into())]
+        );
+
+        animated_actions.borrow_mut().clear();
+        animated_drag(animated_end, animated_start);
+        assert_eq!(animated_ui.get_file_page(), 1);
+        animated_ui.set_file_page(0);
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
+        assert_eq!(animated_ui.get_file_page(), 0);
+        assert!(animated_actions.borrow().is_empty());
+
+        animated_drag(animated_start, animated_end);
+        assert_eq!(animated_ui.get_file_page(), 0);
+        animated_ui.set_rows(ModelRc::new(VecModel::from(vec![row(
+            "replacement.gcode",
+            "",
+            "file",
+            "replacement.gcode",
+            "",
+        )])));
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
+        assert_eq!(animated_ui.get_file_page(), 0);
+        assert!(animated_actions.borrow().is_empty());
+        drop(animated_ui);
+
+        let ui = Moondash::new().unwrap();
+        ui.global::<super::Motion>().set_enabled(false);
+        ui.window().set_size(LogicalSize::new(800.0, 480.0));
+        ui.set_connected_once(true);
+        ui.set_page("files".into());
+        ui.set_file_columns_config(2);
+        ui.set_file_rows_config(1);
+        ui.set_file_loading(false);
+        ui.set_file_page(0);
+        ui.set_rows(ModelRc::new(VecModel::from(
+            ["first.gcode", "second.gcode", "third.gcode", "fourth.gcode"]
+                .into_iter()
+                .map(|filename| row(filename, "", "file", filename, ""))
+                .collect::<Vec<_>>(),
+        )));
+
+        let actions = Rc::new(RefCell::new(Vec::new()));
+        ui.on_action({
+            let actions = actions.clone();
+            move |action, argument| {
+                actions
+                    .borrow_mut()
+                    .push((action.to_string(), argument.to_string()));
+            }
+        });
+
+        let window = ui.window();
+        let drag = |start: LogicalPosition, end: LogicalPosition| {
+            window.dispatch_event(WindowEvent::PointerMoved { position: start });
+            window.dispatch_event(WindowEvent::PointerPressed {
+                position: start,
+                button: PointerEventButton::Left,
+            });
+            window.dispatch_event(WindowEvent::PointerMoved { position: end });
+            window.dispatch_event(WindowEvent::PointerReleased {
+                position: end,
+                button: PointerEventButton::Left,
+            });
+        };
+        let card = LogicalPosition::new(200.0, 280.0);
+        let card_up = LogicalPosition::new(200.0, 200.0);
+        let card_short = LogicalPosition::new(200.0, 260.0);
+        let card_right = LogicalPosition::new(280.0, 280.0);
+        let gap = LogicalPosition::new(425.0, 280.0);
+        let gap_up = LogicalPosition::new(425.0, 200.0);
+
+        drag(card, card_up);
+        assert_eq!(ui.get_file_page(), 1);
+        assert_eq!(&*actions.borrow(), &[("file-page-next".into(), "".into())]);
+
+        actions.borrow_mut().clear();
+        drag(card_up, card);
+        assert_eq!(ui.get_file_page(), 0);
+        assert_eq!(
+            &*actions.borrow(),
+            &[("file-page-previous".into(), "".into())]
+        );
+
+        actions.borrow_mut().clear();
+        drag(card_up, card);
+        assert_eq!(ui.get_file_page(), 0);
+        assert!(actions.borrow().is_empty());
+
+        drag(card, card_short);
+        assert_eq!(ui.get_file_page(), 0);
+        assert!(actions.borrow().is_empty());
+
+        drag(card, card_right);
+        assert_eq!(ui.get_file_page(), 0);
+        assert!(actions.borrow().is_empty());
+
+        window.dispatch_event(WindowEvent::PointerMoved { position: card });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: card,
+            button: PointerEventButton::Left,
+        });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: card,
+            button: PointerEventButton::Left,
+        });
+        assert_eq!(&*actions.borrow(), &[("file".into(), "first.gcode".into())]);
+
+        actions.borrow_mut().clear();
+        drag(gap, gap_up);
+        assert_eq!(ui.get_file_page(), 1);
+        assert_eq!(&*actions.borrow(), &[("file-page-next".into(), "".into())]);
+
+        actions.borrow_mut().clear();
+        drag(gap, gap_up);
+        assert_eq!(ui.get_file_page(), 1);
+        assert!(actions.borrow().is_empty());
+    }
 
     #[test]
     fn action_callback_renders_and_dismisses_sample_notifications_headlessly() {
+        i_slint_backend_testing::init_no_event_loop();
         let directory = tempfile::tempdir().unwrap();
         let config_path = directory.path().join("moondash.cfg");
         std::fs::write(

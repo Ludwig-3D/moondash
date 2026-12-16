@@ -2735,6 +2735,7 @@ dependencies = [
  "futures-util",
  "get_if_addrs",
  "glow",
+ "i-slint-backend-testing",
  "image",
  "log",
  "nmrs",

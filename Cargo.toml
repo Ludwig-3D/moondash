@@ -40,6 +40,9 @@ zbus = { version = "6", default-features = false, features = ["tokio"] }
 [build-dependencies]
 slint-build = "=1.19.1"
 
+[dev-dependencies]
+i-slint-backend-testing = "=1.19.1"
+
 # Smaller packages (~64 → 43 MB on armhf). Panic logs keep file and line,
 # which don't depend on the symbol table.
 [profile.release]

@@ -210,6 +210,3 @@ fn run(
     }
     Ok(())
 }
-
-#[cfg(test)]
-include!("/tmp/moondash_debug_test.rs");

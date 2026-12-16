@@ -21,10 +21,18 @@ pub(super) fn screen(page: &str, tab: &str) -> &'static str {
     }
 }
 
+fn recorded_by_state(action: &str) -> bool {
+    matches!(
+        action,
+        "show-afc" | "show-objects" | "show-queue" | "show-updates" | "dismiss-notification"
+    )
+}
+
 pub(super) fn pressed(action: &str, argument: &str, page: &str, tab: &str) {
+    if recorded_by_state(action) {
+        return;
+    }
     let description = match action {
-        // These actions are recorded by State::navigate at the destination.
-        "show-afc" | "show-objects" | "show-queue" | "show-updates" => return,
         "file" => "Opened print file details",
         "folder" if argument.is_empty() => "Opened the root print folder",
         "folder" => "Opened a print folder",
@@ -82,6 +90,17 @@ pub(super) fn pressed(action: &str, argument: &str, page: &str, tab: &str) {
         log::info!(target: "moondash::ui", "{description} for {argument} ({location})");
     } else {
         log::info!(target: "moondash::ui", "{description} ({location})");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::recorded_by_state;
+
+    #[test]
+    fn notification_dismissals_skip_the_generic_activity_entry() {
+        assert!(recorded_by_state("dismiss-notification"));
+        assert!(!recorded_by_state("open-dashboard"));
     }
 }
 

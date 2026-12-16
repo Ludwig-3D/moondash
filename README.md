@@ -37,8 +37,18 @@ the app. It rolls the file at local midnight and keeps older logs as
 `moondash-YYYY-MM-DD.tar.gz` archives. Moondash sends the same log entries to
 the run console. The log includes renderer startup,
 Moonraker connections, printer state changes, button and dialog actions, and
-before-and-after values for printer controls and app settings. It omits
-free-form input, credentials, and raw G-code.
+before-and-after values for printer controls and app settings. New or changed
+notifications include their source, severity, title, and detail; notification
+dismissals are recorded as well. It omits free-form input, credentials, and raw
+G-code. Console entries use UTC millisecond timestamps, a four-character source
+tag and level label, and a gray metadata prefix. Routine info messages use the
+default console foreground. Active notification severity appears once in the
+prefix; informational notices are cyan and successful notifications green.
+Dismissals use a magenta `[DISM]` prefix without repeating the original severity
+in the console; the saved log retains it. Warnings are yellow and errors red.
+Colors are enabled by default in terminal and IDE consoles; `NO_COLOR` or
+`MOONDASH_LOG_COLOR=0` disables them. The active log and archives remain plain
+text.
 
 ## Webcam hardware decoding
 

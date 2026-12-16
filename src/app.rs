@@ -2087,23 +2087,39 @@ impl State {
             }
         }
 
-        set_model(&ui.get_notifications(), &rows, |model| {
-            ui.set_notifications(model)
-        });
+        let previous_model = ui.get_notifications();
+        let previous = (0..previous_model.row_count())
+            .filter_map(|index| previous_model.row_data(index))
+            .collect::<Vec<_>>();
+        for entry in changed_notification_entries(&previous, &rows) {
+            entry.record();
+        }
+        set_model(&previous_model, &rows, |model| ui.set_notifications(model));
     }
 
     fn dismiss_notification(&mut self, ui: &Moondash, id: &str) {
+        let notifications = ui.get_notifications();
+        let dismissed = (0..notifications.row_count())
+            .filter_map(|index| notifications.row_data(index))
+            .find(|notification| notification.id.as_str() == id)
+            .map(|notification| NotificationLogEntry::from_notification(&notification));
         if let Some(index) = self
             .test_notifications
             .iter()
             .position(|sample| sample.key == id)
         {
+            if let Some(entry) = &dismissed {
+                entry.record_dismissal();
+            }
             self.test_notifications.remove(index);
             self.update_notifications(ui);
             return;
         }
         if !self.dismissed_notifications.insert(id.to_owned()) {
             return;
+        }
+        if let Some(entry) = &dismissed {
+            entry.record_dismissal();
         }
         self.update_notifications(ui);
         if self.online && is_persistent_warning(id) {
@@ -2423,6 +2439,85 @@ fn alternate(mut row: Row, action: &str, button: &str) -> Row {
     row.alternate = action.into();
     row.alternate_button = button.into();
     row
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NotificationLogEntry {
+    source: String,
+    severity: &'static str,
+    title: String,
+    detail: String,
+}
+
+impl NotificationLogEntry {
+    fn from_notification(notification: &Notification) -> Self {
+        use crate::NotificationLevel::{Error, Info, Success, Warning};
+
+        let id = notification.id.as_str();
+        let severity = match notification.level {
+            Error => "error",
+            Warning => "warning",
+            Success => "success",
+            Info => "info",
+        };
+        Self {
+            source: id.split('/').next().unwrap_or(id).to_owned(),
+            severity,
+            title: notification.entry.title.to_string(),
+            detail: notification.entry.detail.to_string(),
+        }
+    }
+
+    fn message(&self) -> String {
+        if self.detail.is_empty() {
+            format!("[{}] {}: {}", self.severity, self.source, self.title)
+        } else {
+            format!(
+                "[{}] {}: {} — {}",
+                self.severity, self.source, self.title, self.detail
+            )
+        }
+    }
+
+    fn record(&self) {
+        let message = self.message();
+        match self.severity {
+            "error" => log::error!(target: "moondash::notifications", "{message}"),
+            "warning" => log::warn!(target: "moondash::notifications", "{message}"),
+            _ => log::info!(target: "moondash::notifications", "{message}"),
+        }
+    }
+
+    fn record_dismissal(&self) {
+        log::info!(
+            target: "moondash::notifications",
+            "dismissed {}",
+            self.message()
+        );
+    }
+}
+
+fn changed_notification_entries(
+    previous: &[Notification],
+    current: &[Notification],
+) -> Vec<NotificationLogEntry> {
+    let previous = previous
+        .iter()
+        .map(|notification| {
+            (
+                notification.id.to_string(),
+                NotificationLogEntry::from_notification(notification),
+            )
+        })
+        .collect::<HashMap<_, _>>();
+
+    current
+        .iter()
+        .filter_map(|notification| {
+            let entry = NotificationLogEntry::from_notification(notification);
+            (previous.get(notification.id.as_str()) != Some(&entry)).then_some(entry)
+        })
+        .collect()
 }
 
 fn set_model<T: Clone + PartialEq + 'static>(
@@ -6332,11 +6427,68 @@ fn slide_direction(from: (&str, &str), to: (&str, &str)) -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        filament_sensor_name, format_speed_percent, klipper_message, listed_heater,
-        network_error_details, slide_direction, warning_messages,
+        DEFAULT_CONFIG, changed_notification_entries, filament_sensor_name, format_speed_percent,
+        klipper_message, listed_heater, network_error_details, row, slide_direction, start,
+        warning_messages,
     };
     use crate::tools::public_device;
+    use crate::{Moondash, Notification, NotificationLevel};
     use serde_json::json;
+    use slint::Model;
+
+    #[test]
+    fn action_callback_renders_and_dismisses_sample_notifications_headlessly() {
+        let directory = tempfile::tempdir().unwrap();
+        let config_path = directory.path().join("moondash.cfg");
+        std::fs::write(
+            &config_path,
+            format!("{DEFAULT_CONFIG}[dev]\ndebug: true\n"),
+        )
+        .unwrap();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let ui = Moondash::new().unwrap();
+        let _app = start(&ui, config_path, runtime.handle().clone()).unwrap();
+
+        ui.invoke_action("dev-test-notifications".into(), "".into());
+        let notifications = ui.get_notifications();
+        let samples = (0..notifications.row_count())
+            .filter_map(|index| notifications.row_data(index))
+            .filter(|notification| notification.id.as_str().starts_with("dev_notification_"))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            samples
+                .iter()
+                .map(|notification| notification.id.to_string())
+                .collect::<Vec<_>>(),
+            [
+                "dev_notification_sample",
+                "dev_notification_ready",
+                "dev_notification_camera",
+                "dev_notification_update",
+            ]
+        );
+        assert_eq!(
+            samples[0].entry.detail.as_str(),
+            "AFC simulation\nLane 1 failed to home. Check the filament path and try again."
+        );
+        assert_eq!(samples[1].level, NotificationLevel::Success);
+        assert_eq!(samples[2].level, NotificationLevel::Warning);
+        assert_eq!(samples[3].level, NotificationLevel::Info);
+
+        ui.invoke_action(
+            "dismiss-notification".into(),
+            "dev_notification_sample".into(),
+        );
+        assert!(
+            (0..ui.get_notifications().row_count())
+                .filter_map(|index| ui.get_notifications().row_data(index))
+                .all(|notification| notification.id.as_str() != "dev_notification_sample")
+        );
+    }
 
     #[test]
     fn network_error_details_remove_the_dbus_error_name() {
@@ -6417,6 +6569,96 @@ mod tests {
             assert_eq!(super::afc_notification(&afc), Some(("Lane 1", expected)));
         }
         assert_eq!(super::afc_notification(&json!({"message": " "})), None);
+    }
+
+    #[test]
+    fn notification_logs_include_new_entries_but_not_unchanged_rows() {
+        let notifications = [notification(
+            "moonraker-warning/motor temperature",
+            NotificationLevel::Warning,
+            "Moonraker",
+            "Motor temperature is high",
+            "",
+        )];
+
+        let added = changed_notification_entries(&[], &notifications);
+        assert_eq!(added.len(), 1);
+        assert_eq!(added[0].source, "moonraker-warning");
+        assert_eq!(added[0].severity, "warning");
+        assert_eq!(added[0].title, "Moonraker");
+        assert_eq!(added[0].detail, "Motor temperature is high");
+        assert!(changed_notification_entries(&notifications, &notifications).is_empty());
+    }
+
+    #[test]
+    fn notification_logs_repeat_when_severity_or_detail_changes() {
+        let previous = [notification(
+            "klipper-warning/heater",
+            NotificationLevel::Warning,
+            "Klipper",
+            "Heater warning",
+            "",
+        )];
+        let changed_detail = [notification(
+            "klipper-warning/heater",
+            NotificationLevel::Warning,
+            "Klipper",
+            "Heater is too hot",
+            "",
+        )];
+        let changed_severity = [notification(
+            "klipper-warning/heater",
+            NotificationLevel::Error,
+            "Klipper",
+            "Heater warning",
+            "",
+        )];
+
+        assert_eq!(
+            changed_notification_entries(&previous, &changed_detail).len(),
+            1
+        );
+        let severity_change = changed_notification_entries(&previous, &changed_severity);
+        assert_eq!(severity_change.len(), 1);
+        assert_eq!(severity_change[0].severity, "error");
+    }
+
+    #[test]
+    fn notification_logs_ignore_presentation_only_changes() {
+        let previous = [notification(
+            "afc/lane",
+            NotificationLevel::Info,
+            "AFC",
+            "Lane is ready",
+            "clear",
+        )];
+        let mut changed_presentation = notification(
+            "afc/lane",
+            NotificationLevel::Info,
+            "AFC",
+            "Lane is ready",
+            "clear differently",
+        );
+        changed_presentation.entry.alternate = "other-action".into();
+        changed_presentation.entry.alternate_button = "Other".into();
+        changed_presentation.entry.icon = "different-icon".into();
+        changed_presentation.entry.active = true;
+
+        assert!(changed_notification_entries(&previous, &[changed_presentation]).is_empty());
+    }
+
+    fn notification(
+        id: &str,
+        level: NotificationLevel,
+        title: &str,
+        detail: &str,
+        button: &str,
+    ) -> Notification {
+        Notification {
+            id: id.into(),
+            level,
+            entry: row(title, detail, "action", "argument", button),
+        }
     }
 
     #[test]

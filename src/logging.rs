@@ -1,4 +1,4 @@
-use chrono::{DateTime, Local, NaiveDate, SecondsFormat};
+use chrono::{DateTime, Local, NaiveDate, SecondsFormat, Utc};
 use flate2::{Compression, write::GzEncoder};
 use std::{
     fs::{self, File, OpenOptions},
@@ -53,9 +53,17 @@ impl Change {
 }
 
 enum Command {
-    Entry(String),
+    Entry(LogEntry),
     Flush(Sender<()>),
     Stop,
+}
+
+struct LogEntry {
+    file_line: String,
+    console_timestamp: String,
+    target: String,
+    message: String,
+    level: log::Level,
 }
 
 struct Logger(Sender<Command>);
@@ -70,25 +78,15 @@ impl log::Log for Logger {
         if !self.enabled(record.metadata()) {
             return;
         }
-        use std::fmt::Write as _;
-        let mut line = format!(
-            "{} {:<5} pid={} [{}] ",
-            Local::now().to_rfc3339_opts(SecondsFormat::Millis, false),
-            record.level(),
-            std::process::id(),
-            record.target().trim_start_matches("moondash::"),
-        );
-        for ch in record.args().to_string().chars() {
-            if ch.is_control() {
-                let _ = write!(line, "{}", ch.escape_default());
-            } else {
-                line.push(ch);
-            }
-        }
-        if let Err(error) = self.0.send(Command::Entry(line))
-            && let Command::Entry(line) = error.0
+        let entry = format_log_entry(record);
+        if let Err(error) = self.0.send(Command::Entry(entry))
+            && let Command::Entry(entry) = error.0
         {
-            let _ = writeln!(io::stderr(), "{line}");
+            let _ = writeln!(
+                io::stdout(),
+                "{}",
+                console_line(&entry, console_colors_enabled())
+            );
         }
     }
 
@@ -98,6 +96,141 @@ impl log::Log for Logger {
             let _ = flushed.recv_timeout(Duration::from_secs(2));
         }
     }
+}
+
+fn format_log_entry(record: &log::Record<'_>) -> LogEntry {
+    let now = Local::now();
+    let message = escape_message(&record.args().to_string());
+    let file_line = persisted_line(
+        now.to_rfc3339_opts(SecondsFormat::Millis, false),
+        record.level(),
+        std::process::id(),
+        record.target(),
+        &message,
+    );
+    LogEntry {
+        file_line,
+        console_timestamp: now
+            .with_timezone(&Utc)
+            .to_rfc3339_opts(SecondsFormat::Millis, true),
+        target: record.target().to_owned(),
+        message,
+        level: record.level(),
+    }
+}
+
+fn persisted_line(
+    timestamp: String,
+    level: log::Level,
+    pid: u32,
+    target: &str,
+    message: &str,
+) -> String {
+    format!(
+        "{timestamp} {:<5} pid={pid} [{}] {message}",
+        level,
+        target.trim_start_matches("moondash::"),
+    )
+}
+
+fn escape_message(message: &str) -> String {
+    use std::fmt::Write as _;
+
+    let mut escaped = String::new();
+    for ch in message.chars() {
+        if ch.is_control() {
+            let _ = write!(escaped, "{}", ch.escape_default());
+        } else {
+            escaped.push(ch);
+        }
+    }
+    escaped
+}
+
+fn color_enabled(no_color: bool, setting: Option<&str>) -> bool {
+    !no_color && !matches!(setting, Some("0" | "never"))
+}
+
+fn console_colors_enabled() -> bool {
+    color_enabled(
+        std::env::var_os("NO_COLOR").is_some(),
+        std::env::var("MOONDASH_LOG_COLOR").ok().as_deref(),
+    )
+}
+
+fn console_line(entry: &LogEntry, color: bool) -> String {
+    let (label, message, color_code) = console_presentation(entry);
+    let source = console_source(&entry.target);
+    let prefix = format!("{} {label} [{source}]", entry.console_timestamp);
+    if color {
+        let prefix = format!("\x1b[90m{prefix}\x1b[0m ");
+        match color_code {
+            Some(color_code) => format!("{prefix}\x1b[{color_code}m{message}\x1b[0m"),
+            None => format!("{prefix}{message}"),
+        }
+    } else {
+        format!("{prefix} {message}")
+    }
+}
+
+fn console_presentation(entry: &LogEntry) -> (&'static str, &str, Option<&'static str>) {
+    let default_label = match entry.level {
+        log::Level::Error => "[ERRO]",
+        log::Level::Warn => "[WARN]",
+        log::Level::Info => "[INFO]",
+        log::Level::Debug => "[DEBG]",
+        log::Level::Trace => "[TRCE]",
+    };
+
+    if entry.target == "moondash::notifications" {
+        match entry.level {
+            log::Level::Info if let Some(message) = entry.message.strip_prefix("[success] ") => {
+                return ("[SUCC]", message, Some("32"));
+            }
+            log::Level::Info if let Some(message) = entry.message.strip_prefix("[info] ") => {
+                return ("[INFO]", message, Some("36"));
+            }
+            log::Level::Info if let Some(message) = entry.message.strip_prefix("dismissed ") => {
+                return ("[DISM]", strip_notification_severity(message), Some("35"));
+            }
+            log::Level::Warn if let Some(message) = entry.message.strip_prefix("[warning] ") => {
+                return ("[WARN]", message, Some("33"));
+            }
+            log::Level::Error if let Some(message) = entry.message.strip_prefix("[error] ") => {
+                return ("[ERRO]", message, Some("31"));
+            }
+            _ => {}
+        }
+    }
+
+    let color = match entry.level {
+        log::Level::Error => Some("31"),
+        log::Level::Warn => Some("33"),
+        log::Level::Info => None,
+        log::Level::Debug | log::Level::Trace => Some("90"),
+    };
+    (default_label, &entry.message, color)
+}
+
+fn strip_notification_severity(message: &str) -> &str {
+    ["[error] ", "[warning] ", "[success] ", "[info] "]
+        .iter()
+        .find_map(|severity| message.strip_prefix(severity))
+        .unwrap_or(message)
+}
+
+fn console_source(target: &str) -> String {
+    let source = target
+        .strip_prefix("moondash::")
+        .unwrap_or(target)
+        .split("::")
+        .next()
+        .unwrap_or("main");
+    let mut tag = source.chars().take(4).collect::<String>().to_uppercase();
+    while tag.len() < 4 {
+        tag.push(' ');
+    }
+    tag
 }
 
 pub struct Guard {
@@ -136,15 +269,16 @@ pub fn init() -> Option<Guard> {
 }
 
 fn write_logs(directory: Option<&Path>, receiver: Receiver<Command>) {
-    let mut console = io::stderr();
+    let mut console = io::stdout();
+    let color = console_colors_enabled();
     if directory.is_none() {
         let _ = writeln!(console, "moondash: HOME is unset, writing logs to stderr");
     }
     let mut last_maintenance = None::<Instant>;
     let mut last_error = None::<String>;
     loop {
-        let line = match receiver.recv_timeout(MAINTENANCE_INTERVAL) {
-            Ok(Command::Entry(line)) => Some(line),
+        let entry = match receiver.recv_timeout(MAINTENANCE_INTERVAL) {
+            Ok(Command::Entry(entry)) => Some(entry),
             Ok(Command::Flush(ack)) => {
                 let _ = ack.send(());
                 continue;
@@ -161,7 +295,7 @@ fn write_logs(directory: Option<&Path>, receiver: Receiver<Command>) {
             match write_log(
                 directory,
                 Local::now().date_naive(),
-                line.as_deref(),
+                entry.as_ref().map(|entry| entry.file_line.as_str()),
                 maintenance,
             ) {
                 Ok(()) => {
@@ -182,8 +316,8 @@ fn write_logs(directory: Option<&Path>, receiver: Receiver<Command>) {
                 }
             }
         }
-        if let Some(line) = line {
-            let _ = writeln!(console, "{line}");
+        if let Some(entry) = entry {
+            let _ = writeln!(console, "{}", console_line(&entry, color));
         }
     }
 }
@@ -308,6 +442,143 @@ mod tests {
             Change::number("Flow", Some(100.), 100., 0, "%").message(),
             None
         );
+    }
+
+    #[test]
+    fn enables_captured_console_color_by_default_and_respects_opt_outs() {
+        assert!(color_enabled(false, None));
+        assert!(color_enabled(false, Some("1")));
+        assert!(!color_enabled(true, Some("1")));
+        assert!(!color_enabled(false, Some("0")));
+        assert!(!color_enabled(false, Some("never")));
+    }
+
+    #[test]
+    fn formats_console_prefix_and_severity_palette() {
+        let message = escape_message("printer\n\x1b[31m");
+        assert_eq!(message, "printer\\n\\u{1b}[31m");
+        let warning = console_entry(log::Level::Warn, "moondash::ui", &message);
+        assert_eq!(
+            console_line(&warning, false),
+            "2026-12-16T13:48:00.123Z [WARN] [UI  ] printer\\n\\u{1b}[31m"
+        );
+        assert_eq!(
+            console_line(&warning, true),
+            "\x1b[90m2026-12-16T13:48:00.123Z [WARN] [UI  ]\x1b[0m \x1b[33mprinter\\n\\u{1b}[31m\x1b[0m"
+        );
+        assert!(
+            console_line(
+                &console_entry(log::Level::Error, "moondash", "failed"),
+                true
+            )
+            .ends_with("\x1b[31mfailed\x1b[0m")
+        );
+        assert_eq!(
+            console_line(&console_entry(log::Level::Info, "moondash", "ready"), true),
+            "\x1b[90m2026-12-16T13:48:00.123Z [INFO] [MOON]\x1b[0m ready"
+        );
+        for (level, message, plain, color_code) in [
+            (
+                log::Level::Info,
+                "[success] Klipper: Print complete",
+                "2026-12-16T13:48:00.123Z [SUCC] [NOTI] Klipper: Print complete",
+                "32",
+            ),
+            (
+                log::Level::Info,
+                "[info] Moonraker: Connecting",
+                "2026-12-16T13:48:00.123Z [INFO] [NOTI] Moonraker: Connecting",
+                "36",
+            ),
+            (
+                log::Level::Info,
+                "dismissed [error] dev_notification_sample: Lane failed",
+                "2026-12-16T13:48:00.123Z [DISM] [NOTI] dev_notification_sample: Lane failed",
+                "35",
+            ),
+            (
+                log::Level::Info,
+                "dismissed [warning] dev_notification_camera: Camera offline",
+                "2026-12-16T13:48:00.123Z [DISM] [NOTI] dev_notification_camera: Camera offline",
+                "35",
+            ),
+            (
+                log::Level::Info,
+                "dismissed [success] dev_notification_ready: Print complete",
+                "2026-12-16T13:48:00.123Z [DISM] [NOTI] dev_notification_ready: Print complete",
+                "35",
+            ),
+            (
+                log::Level::Info,
+                "dismissed [info] dev_notification_update: Update available",
+                "2026-12-16T13:48:00.123Z [DISM] [NOTI] dev_notification_update: Update available",
+                "35",
+            ),
+            (
+                log::Level::Warn,
+                "[warning] Moonraker: disconnected",
+                "2026-12-16T13:48:00.123Z [WARN] [NOTI] Moonraker: disconnected",
+                "33",
+            ),
+            (
+                log::Level::Error,
+                "[error] Klipper: failed",
+                "2026-12-16T13:48:00.123Z [ERRO] [NOTI] Klipper: failed",
+                "31",
+            ),
+        ] {
+            let entry = console_entry(level, "moondash::notifications", message);
+            assert_eq!(console_line(&entry, false), plain);
+            let (prefix, body) = plain.split_once(" [NOTI] ").unwrap();
+            assert_eq!(
+                console_line(&entry, true),
+                format!("\x1b[90m{prefix} [NOTI]\x1b[0m \x1b[{color_code}m{body}\x1b[0m")
+            );
+        }
+
+        let unrelated = console_entry(
+            log::Level::Info,
+            "moondash::ui",
+            "[info] Moonraker: Connecting",
+        );
+        assert_eq!(
+            console_line(&unrelated, true),
+            "\x1b[90m2026-12-16T13:48:00.123Z [INFO] [UI  ]\x1b[0m [info] Moonraker: Connecting"
+        );
+
+        let mismatched = console_entry(
+            log::Level::Info,
+            "moondash::notifications",
+            "[warning] Moonraker: disconnected",
+        );
+        assert_eq!(
+            console_line(&mismatched, false),
+            "2026-12-16T13:48:00.123Z [INFO] [NOTI] [warning] Moonraker: disconnected"
+        );
+    }
+
+    #[test]
+    fn persisted_lines_keep_the_existing_local_timestamp_pid_target_and_escaping() {
+        assert_eq!(
+            persisted_line(
+                "2026-12-16T13:48:00.123+00:00".to_owned(),
+                log::Level::Info,
+                1234,
+                "moondash::notifications",
+                "printer\\n",
+            ),
+            "2026-12-16T13:48:00.123+00:00 INFO  pid=1234 [notifications] printer\\n"
+        );
+    }
+
+    fn console_entry(level: log::Level, target: &str, message: &str) -> LogEntry {
+        LogEntry {
+            file_line: String::new(),
+            console_timestamp: "2026-12-16T13:48:00.123Z".to_owned(),
+            target: target.to_owned(),
+            message: message.to_owned(),
+            level,
+        }
     }
 
     #[test]

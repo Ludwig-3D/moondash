@@ -11,7 +11,7 @@ import { Palette, Row, Label, Mdi, Tile, TabBar, TabItem, RailButton, Typography
 import { FadeIn, Motion, SnapshotFade, Wipe } from "motion.slint";
 import { LockScreen, PinDialog } from "lock-screen.slint";
 import { DashboardStats, StatsAxis, StatsUsage } from "dashboard-stats.slint";
-import { Dashboard, Notification } from "home.slint";
+import { Dashboard, Notification, NotificationLevel } from "home.slint";
 import { FilamentSensor, MotionPanel, PrintOptions } from "tune.slint";
 import { FileBrowser } from "files.slint";
 import { AfcPanel, AfcLaneDialog, AfcSpoolDialog, AfcSwitchDialog, AfcUnit, Lane } from "afc.slint";
@@ -31,7 +31,7 @@ import { ShortcutsPanel, ShortcutEditor, ShortcutOption } from "shortcuts.slint"
 import { MeshMarker, MeshViewDialog } from "mesh-view.slint";
 import { ResourceMetric, McuResource, HistoryStatus, ResourcesPanel } from "resources.slint";
 import { DevPanel, InfoCard, InfoRow, JsonRow } from "dev.slint";
-export { I18n, Motion, Palette, Typography, Row, TabItem, Lane, AfcUnit, PrintTool, ColorSwatch, Notification, FilamentSensor, WifiEntry, MeshMarker, ResourceMetric, McuResource, HistoryStatus, ShortcutOption, UpdateDetails, UpdateService, DashboardStats, StatsAxis, StatsUsage, InfoCard, InfoRow, JsonRow }
+export { I18n, Motion, Palette, Typography, Row, TabItem, Lane, AfcUnit, PrintTool, ColorSwatch, Notification, NotificationLevel, FilamentSensor, WifiEntry, MeshMarker, ResourceMetric, McuResource, HistoryStatus, ShortcutOption, UpdateDetails, UpdateService, DashboardStats, StatsAxis, StatsUsage, InfoCard, InfoRow, JsonRow }
 
 component RowList inherits ScrollView {
     in property <[Row]> rows;

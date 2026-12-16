@@ -83,6 +83,7 @@ struct State {
     status: Map<String, Value>,
     moonraker_warnings: Value,
     dismissed_notifications: HashSet<String>,
+    test_notifications: Vec<&'static dev::TestNotification>,
     page: String,
     tab: String,
     folder: String,
@@ -206,6 +207,7 @@ pub fn start(
         status: Map::new(),
         moonraker_warnings: Value::Null,
         dismissed_notifications: HashSet::new(),
+        test_notifications: Vec::new(),
         page: "home".into(),
         tab: String::new(),
         folder: String::new(),
@@ -554,6 +556,9 @@ impl State {
         };
         ui.global::<I18n>().set_language(language.into());
         ui.set_debug(self.config["dev"]["debug"].as_bool().unwrap_or(false));
+        if !ui.get_debug() {
+            self.test_notifications.clear();
+        }
         ui.set_force_touch_keyboard(
             self.config["dev"]["force_touch_keyboard"]
                 .as_bool()
@@ -1922,46 +1927,55 @@ impl State {
     }
 
     fn update_notifications(&self, ui: &Moondash) {
-        let tone = ui.global::<Palette>().get_accent();
-        let brightness = 299 * u32::from(tone.red())
-            + 587 * u32::from(tone.green())
-            + 114 * u32::from(tone.blue());
-        let action_ink = if brightness > 145_000 {
-            rgb(0x000000)
-        } else {
-            rgb(0xffffff)
-        };
+        use crate::NotificationLevel::{Error, Info, Success, Warning};
+
         let mut rows = Vec::new();
-        let mut push = |id: String, entry, icon| {
+        let mut push = |id: String, entry, icon, level| {
             if !self.dismissed_notifications.contains(&id) {
                 rows.push(Notification {
                     id: id.into(),
-                    action_ink,
+                    level,
                     entry: Row {
                         icon: icons::glyph(icon),
-                        tone,
                         ..entry
                     },
                 });
             }
         };
 
+        for sample in &self.test_notifications {
+            let detail = tr(ui, sample.key);
+            let entry = match sample.button {
+                Some(button) => row(
+                    sample.title,
+                    detail,
+                    "dismiss-notification",
+                    sample.key,
+                    tr(ui, button),
+                ),
+                None => info(sample.title, detail),
+            };
+            push(sample.key.into(), entry, sample.icon, sample.level);
+        }
+
         if !self.online {
             let reason = ui.get_connection();
+            let (detail, icon, level) = if reason.is_empty() {
+                (tr(ui, "connecting_to_moonraker"), "information", Info)
+            } else {
+                (reason.as_str(), "alert-circle", Warning)
+            };
             push(
                 "moonraker-connection".into(),
                 row(
                     "Moonraker",
-                    if reason.is_empty() {
-                        tr(ui, "connecting_to_moonraker")
-                    } else {
-                        reason.as_str()
-                    },
+                    detail,
                     "reconnect-moonraker",
                     "",
                     tr(ui, "reconnect"),
                 ),
-                "information",
+                icon,
+                level,
             );
         } else {
             for message in warning_messages(&self.moonraker_warnings) {
@@ -1969,31 +1983,46 @@ impl State {
                     format!("moonraker-warning/{message}"),
                     info("Moonraker", message),
                     "alert-circle",
+                    Warning,
                 );
             }
 
             let webhooks = self.object("webhooks");
             let state = webhooks["state"].as_str().unwrap_or("startup");
+            let print_stats = self.object("print_stats");
             let message = klipper_message(&webhooks["state_message"])
-                .or_else(|| klipper_message(&self.object("print_stats")["message"]));
+                .or_else(|| klipper_message(&print_stats["message"]));
             if state != "ready" || message.is_some() {
-                let (title, fallback, icon) = match state {
+                let (title, fallback, icon, level) = match state {
                     "error" => (
                         tr(ui, "klipper_error"),
                         tr(ui, "klipper_reported_an_error"),
                         "close-circle",
+                        Error,
                     ),
                     "shutdown" => (
                         tr(ui, "klipper_shutdown"),
                         tr(ui, "klipper_has_shut_down"),
                         "close-circle",
+                        Error,
                     ),
-                    "disconnected" => ("Klipper", tr(ui, "klipper_is_disconnected"), "information"),
-                    "ready" => ("Klipper", "", "close-circle"),
+                    "disconnected" => (
+                        "Klipper",
+                        tr(ui, "klipper_is_disconnected"),
+                        "alert-circle",
+                        Warning,
+                    ),
+                    "ready" => match print_stats["state"].as_str() {
+                        Some("error") => ("Klipper", "", "close-circle", Error),
+                        Some("complete") => ("Klipper", "", "check-circle", Success),
+                        Some("cancelled") => ("Klipper", "", "alert-circle", Warning),
+                        _ => ("Klipper", "", "information", Info),
+                    },
                     _ => (
                         tr(ui, "klipper_starting"),
                         tr(ui, "klipper_is_starting_up"),
                         "information",
+                        Info,
                     ),
                 };
                 let mut entry = info(title, message.unwrap_or(fallback));
@@ -2006,6 +2035,7 @@ impl State {
                     format!("klipper-status/{state}/{}", message.unwrap_or_default()),
                     entry,
                     icon,
+                    level,
                 );
             }
             for warning_message in warning_messages(&self.object("configfile")["warnings"]) {
@@ -2014,15 +2044,21 @@ impl State {
                         format!("klipper-warning/{warning_message}"),
                         info(tr(ui, "klipper_warning"), warning_message),
                         "alert-circle",
+                        Warning,
                     );
                 }
             }
 
-            if let Some(message) = afc_notification(self.object("AFC")) {
+            if let Some((message, level)) = afc_notification(self.object("AFC")) {
                 push(
                     format!("afc/{message}"),
                     row("AFC", message, "afc-reset", "", tr(ui, "clear")),
-                    "alert-circle",
+                    match level {
+                        Success => "check-circle",
+                        Info => "information",
+                        Warning | Error => "alert-circle",
+                    },
+                    level,
                 );
             }
             let count = self.updates["version_info"]
@@ -2046,6 +2082,7 @@ impl State {
                         tr(ui, "settings"),
                     ),
                     "update",
+                    Info,
                 );
             }
         }
@@ -2056,6 +2093,15 @@ impl State {
     }
 
     fn dismiss_notification(&mut self, ui: &Moondash, id: &str) {
+        if let Some(index) = self
+            .test_notifications
+            .iter()
+            .position(|sample| sample.key == id)
+        {
+            self.test_notifications.remove(index);
+            self.update_notifications(ui);
+            return;
+        }
         if !self.dismissed_notifications.insert(id.to_owned()) {
             return;
         }
@@ -2443,7 +2489,8 @@ fn klipper_message(value: &Value) -> Option<&str> {
     })
 }
 
-fn afc_notification(value: &Value) -> Option<&str> {
+fn afc_notification(value: &Value) -> Option<(&str, crate::NotificationLevel)> {
+    use crate::NotificationLevel::{Error, Info, Success, Warning};
     let object = value.as_object()?;
     [
         "message",
@@ -2455,8 +2502,21 @@ fn afc_notification(value: &Value) -> Option<&str> {
         "stateMessage",
     ]
     .into_iter()
-    .filter_map(|key| object.get(key)?.as_str().map(str::trim))
-    .find(|message| !message.is_empty())
+    .find_map(|key| {
+        let message = object.get(key)?.as_str()?.trim();
+        if message.is_empty() {
+            return None;
+        }
+        let kind = value["type"].as_str().unwrap_or_default().trim();
+        let level = match kind.to_ascii_lowercase().as_str() {
+            "info" | "information" => Info,
+            "success" => Success,
+            "warning" | "warn" => Warning,
+            "" if key == "alert" => Warning,
+            _ => Error,
+        };
+        Some((message, level))
+    })
     .or_else(|| object.values().find_map(afc_notification))
 }
 
@@ -4274,6 +4334,11 @@ impl State {
             "unlock" => self.unlock(ui, argument),
             // Dev page: show the lock screen without waiting for the display to sleep.
             "dev-lock" => self.lock(ui),
+            "dev-test-notifications" => {
+                self.test_notifications = dev::TEST_NOTIFICATIONS.iter().collect();
+                self.update_notifications(ui);
+                self.navigate(ui, "home", "");
+            }
             "dev-force-touch-keyboard" => {
                 let value = if ui.get_force_touch_keyboard() {
                     "false"
@@ -6336,6 +6401,22 @@ mod tests {
                 Some("runout_sensor")
             );
         }
+    }
+
+    #[test]
+    fn afc_notifications_read_the_level_from_the_message_object() {
+        use crate::NotificationLevel::{Error, Info, Success, Warning};
+        for (kind, expected) in [
+            ("error", Error),
+            ("Warning", Warning),
+            ("INFO", Info),
+            ("success", Success),
+            ("", Error),
+        ] {
+            let afc = json!({"message": {"type": kind, "message": " Lane 1 "}});
+            assert_eq!(super::afc_notification(&afc), Some(("Lane 1", expected)));
+        }
+        assert_eq!(super::afc_notification(&json!({"message": " "})), None);
     }
 
     #[test]

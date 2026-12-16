@@ -26,17 +26,23 @@ pub async fn request(action: &str) -> Result<(), String> {
             )
             .await
             .map(|_| ())
-            .map_err(|error| match error {
-                zbus::Error::MethodError(name, message, _)
-                    if name.as_str().ends_with("InteractiveAuthorizationRequired")
-                        || name.as_str().ends_with("AccessDenied") =>
+            .map_err(|error| {
+                use zbus::DBusError;
+                let (name, message) = match &error {
+                    zbus::Error::FDO(e) => (e.name(), e.description()),
+                    zbus::Error::MethodError(name, message, _) => (name.as_ref(), message.as_deref()),
+                    _ => return error.to_string(),
+                };
+                if name.as_str().ends_with("InteractiveAuthorizationRequired")
+                    || name.as_str().ends_with("AccessDenied")
                 {
                     format!(
                         "Not allowed to {action} ({}). Install the polkit rule with scripts/installPolkitRules.sh.",
                         message.unwrap_or_default()
                     )
+                } else {
+                    error.to_string()
                 }
-                error => error.to_string(),
             })
     }
 

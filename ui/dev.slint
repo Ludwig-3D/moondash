@@ -338,6 +338,14 @@ export component DevPanel inherits Rectangle {
                             toggled => { root.action("dev-force-touch-keyboard", ""); }
                         }
                     }
+                    Tile {
+                        icon: Icons.alert-circle-outline;
+                        label: I18n.text("dev_test_notifications");
+                        accessible-role: button;
+                        accessible-label: self.label;
+                        accessible-action-default => { self.clicked(); }
+                        clicked => { root.action("dev-test-notifications", ""); }
+                    }
                     VerticalLayout {
                         spacing: 5px;
                         Label { text: I18n.text("dev_power_warning_test"); font-weight: 600; }

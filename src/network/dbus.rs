@@ -1,6 +1,7 @@
 use super::{WifiNetwork, WifiScan};
 use futures_util::{StreamExt, stream};
-use nmrs::{Device, DeviceState, builders::WifiConnectionBuilder};
+// Keep the proxy and its settings on the same D-Bus types as WifiConnectionBuilder.
+use nmrs::{Device, DeviceState, builders::WifiConnectionBuilder, raw::zbus};
 use std::collections::{HashMap, HashSet};
 use tokio::time::{Duration, timeout};
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
@@ -22,6 +23,7 @@ type ProfileSettings = HashMap<String, HashMap<String, OwnedValue>>;
 type Settings<'a> = HashMap<&'a str, HashMap<&'a str, Value<'a>>>;
 
 #[zbus::proxy(
+    crate = "nmrs::raw::zbus",
     interface = "org.freedesktop.NetworkManager.Device.Wireless",
     default_service = "org.freedesktop.NetworkManager"
 )]

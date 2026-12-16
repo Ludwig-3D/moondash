@@ -196,7 +196,7 @@ fn run(
     let ui = Moondash::new()?;
     trackpad.attach(&ui);
     renderer::watch_display_scale(&ui);
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -210,3 +210,6 @@ fn run(
     }
     Ok(())
 }
+
+#[cfg(test)]
+include!("/tmp/moondash_debug_test.rs");

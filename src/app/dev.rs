@@ -1,12 +1,52 @@
 //! Data dumps for the developer page (enabled with `[dev] debug: true`).
 
 use super::{State, system};
-use crate::{InfoCard, JsonRow, Moondash};
+use crate::{InfoCard, JsonRow, Moondash, NotificationLevel};
 use serde_json::{Map, Value, json};
 use slint::{Model, ModelRc, VecModel};
 use std::{collections::HashSet, path::PathBuf, time::Instant};
 
 pub(super) const TABS: [&str; 5] = ["other", "moonraker", "afc", "full", "system"];
+
+pub(super) struct TestNotification {
+    pub key: &'static str,
+    pub title: &'static str,
+    pub level: NotificationLevel,
+    pub icon: &'static str,
+    pub button: Option<&'static str>,
+}
+
+pub(super) static TEST_NOTIFICATIONS: [TestNotification; 4] = [
+    // Missing metadata exercises the same fallback as a raw command error.
+    TestNotification {
+        key: "dev_notification_sample",
+        level: NotificationLevel::Error,
+        title: "",
+        icon: "",
+        button: None,
+    },
+    TestNotification {
+        key: "dev_notification_ready",
+        level: NotificationLevel::Success,
+        title: "Klipper · Test",
+        icon: "check-circle",
+        button: None,
+    },
+    TestNotification {
+        key: "dev_notification_camera",
+        level: NotificationLevel::Warning,
+        title: "Moonraker · Test",
+        icon: "alert-circle",
+        button: None,
+    },
+    TestNotification {
+        key: "dev_notification_update",
+        level: NotificationLevel::Info,
+        title: "Moondash · Test",
+        icon: "update",
+        button: Some("ok_uppercase"),
+    },
+];
 
 pub(super) fn tab_index(tab: &str) -> usize {
     TABS.iter().position(|name| *name == tab).unwrap_or(0)

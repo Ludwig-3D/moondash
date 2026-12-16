@@ -32,12 +32,15 @@ jobs:
         # and the shared libraries it needs keep the same sonames there.
         # armhf is cross-compiled on x86-64. Building inside an arm32v7 container ran
         # rustc under QEMU (arm64 runners can't execute 32-bit ARM natively) and took hours.
+        # Its image is pinned to a date: a cross build needs identical amd64 and armhf
+        # package versions, which the live mirrors don't guarantee during an update.
+        # Bump the date now and then to pick up newer packages.
         include:
           - {arch: amd64, platform: linux/amd64, runner: [self-hosted, linux, x64]}
           - {arch: arm64, platform: linux/arm64, runner: ubuntu-24.04-arm}
-          - {arch: armhf, platform: linux/amd64, runner: ubuntu-24.04, target: armv7-unknown-linux-gnueabihf, triple: arm-linux-gnueabihf}
+          - {arch: armhf, platform: linux/amd64, runner: ubuntu-24.04, target: armv7-unknown-linux-gnueabihf, triple: arm-linux-gnueabihf, image: 'debian:bookworm-20261123'}
     env:
-      BUILD_IMAGE: 'debian:12'
+      BUILD_IMAGE: ${{ matrix.image || 'debian:12' }}
       BUILD_SUITES: 'bookworm trixie'
     steps:
       - uses: actions/checkout@v7
@@ -84,6 +87,12 @@ jobs:
             -e CARGO_HOME=/work/.cargo-home -v "$PWD:/work" -w /work "$BUILD_IMAGE" sh -ec '
               packages="ca-certificates curl build-essential pkg-config"
               if [ -n "$BUILD_TARGET" ]; then
+                # Install from the snapshot the image was built from (noted in its sources).
+                sources=/etc/apt/sources.list.d/debian.sources
+                sed -i -E "/^URIs:/d; s|^# (http://snapshot\.debian\.org/)|URIs: \1|" "$sources"
+                test "$(grep -c "^URIs: http://snapshot" "$sources")" = 2
+                printf "%s\n" "Acquire::Check-Valid-Until \"false\";" "Acquire::Retries \"5\";" \
+                  > /etc/apt/apt.conf.d/99snapshot
                 dpkg --add-architecture "$BUILD_ARCH"
                 packages="$packages crossbuild-essential-$BUILD_ARCH libfontconfig1-dev:$BUILD_ARCH"
               else

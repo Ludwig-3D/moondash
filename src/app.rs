@@ -111,6 +111,9 @@ struct State {
     afc_pending: HashSet<String>,
     /// Lane of the open lane or Infinite Spool dialog.
     afc_dialog_lane: String,
+    /// Lane whose dialog opened by itself for new filament; it closes again once
+    /// another tool gives the lane a color.
+    afc_auto_lane: Option<String>,
     /// Dev page AFC simulation and its pending command replies.
     afc_simulation: RefCell<Option<afc::AfcSimulation>>,
     sim_replies: RefCell<Vec<afc::SimReply>>,
@@ -232,6 +235,7 @@ pub fn start(
         afc_filament: None,
         afc_pending: HashSet::new(),
         afc_dialog_lane: String::new(),
+        afc_auto_lane: None,
         afc_simulation: RefCell::default(),
         sim_replies: RefCell::default(),
         tool_view: String::new(),

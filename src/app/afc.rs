@@ -292,6 +292,7 @@ impl State {
             }
         }
         self.afc_filament = Some(current);
+        self.close_dialog_once_colored(ui, units);
         if active || !ui.get_afc_dialog().is_empty() {
             return;
         }
@@ -308,10 +309,39 @@ impl State {
             self.afc_pending.remove(&lane.name);
             log::info!(target: "moondash::ui", "Opened the lane dialog for new filament in {}", lane.name);
             self.open_lane_dialog(ui, &lane);
+            self.afc_auto_lane = Some(lane.name.clone());
+        }
+    }
+
+    /// Closes the lane dialog that opened for new filament once something else, such
+    /// as the web interface, has given the lane a color.
+    fn close_dialog_once_colored(&mut self, ui: &Moondash, units: &[(String, Vec<LaneInfo>)]) {
+        let Some(name) = &self.afc_auto_lane else {
+            return;
+        };
+        if ui.get_afc_dialog() != "lane" || self.afc_dialog_lane != *name {
+            self.afc_auto_lane = None;
+            return;
+        }
+        let colored = units
+            .iter()
+            .flat_map(|(_, lanes)| lanes)
+            .any(|lane| lane.name == *name && lane.has_color);
+        if !colored || ui.get_afc_dialog_busy() {
+            return;
+        }
+        log::info!(target: "moondash::ui", "Closed the lane dialog of {name}: it got a color elsewhere");
+        self.afc_auto_lane = None;
+        fade_dialog_out(ui);
+        ui.set_afc_dialog("".into());
+        // The color picker of that dialog as well.
+        if ui.get_dialog_mode() == "color" && self.dialog.action == "afc-color" {
+            ui.set_dialog_mode("".into());
         }
     }
 
     fn open_lane_dialog(&mut self, ui: &Moondash, lane: &LaneInfo) {
+        self.afc_auto_lane = None;
         self.afc_dialog_lane = lane.name.clone();
         ui.set_afc_dialog_lane(self.lane_model(ui, lane));
         ui.set_afc_edit_material(lane.material.as_str().into());

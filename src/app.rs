@@ -131,6 +131,8 @@ struct State {
     network_sim: String,
     updates: Value,
     update_request: Option<UpdateRequest>,
+    external_update: Option<u64>,
+    external_update_application: String,
     update_log: Rc<VecModel<SharedString>>,
     update_failed: bool,
     update_restart_available: bool,
@@ -245,6 +247,8 @@ pub fn start(
         network_sim: String::new(),
         updates: Value::Null,
         update_request: None,
+        external_update: None,
+        external_update_application: String::new(),
         update_log: Rc::new(VecModel::default()),
         update_failed: false,
         update_restart_available: false,
@@ -1400,10 +1404,12 @@ impl State {
                     self.status.clear();
                     self.moonraker_warnings = Value::Null;
                     self.updates = Value::Null;
-                    if self.update_request == Some(UpdateRequest::Install) {
+                    if self.update_install_active() {
                         ui.set_update_progress_error(tr(ui, "moonraker_disconnected").into());
                     }
                     self.update_request = None;
+                    self.external_update = None;
+                    self.external_update_application.clear();
                     self.update_restart_available = false;
                     ui.set_update_restart(false);
                     ui.set_update_error("".into());
@@ -1760,10 +1766,23 @@ impl State {
         ui.set_update_loading(self.update_request == Some(UpdateRequest::Status));
         ui.set_update_refreshing(self.update_request == Some(UpdateRequest::Refresh));
         ui.set_update_busy(
-            self.update_request.is_some() || self.updates["busy"].as_bool() == Some(true),
+            self.update_request.is_some()
+                || self.external_update.is_some()
+                || self.updates["busy"].as_bool() == Some(true),
         );
         if self.update_request != Some(UpdateRequest::Install) {
-            ui.set_update_installing("".into());
+            ui.set_update_installing(
+                if self.external_update.is_some() {
+                    if self.external_update_application.is_empty() {
+                        "external"
+                    } else {
+                        &self.external_update_application
+                    }
+                } else {
+                    ""
+                }
+                .into(),
+            );
         }
     }
 
@@ -1837,6 +1856,55 @@ impl State {
             }
     }
 
+    fn update_install_active(&self) -> bool {
+        self.update_request == Some(UpdateRequest::Install) || self.external_update.is_some()
+    }
+
+    fn begin_update_progress(
+        &mut self,
+        ui: &Moondash,
+        installing: &str,
+        application: &str,
+        restart_available: bool,
+    ) {
+        self.update_failed = false;
+        self.update_restart_available = restart_available;
+        self.update_log = Rc::new(VecModel::default());
+        ui.set_update_installing(installing.into());
+        ui.set_update_error("".into());
+        ui.set_update_progress_error("".into());
+        ui.set_update_restart(false);
+        ui.set_update_application(application.into());
+        ui.set_update_dialog_messages(self.update_log.clone().into());
+        ui.set_update_dialog("progress".into());
+    }
+
+    fn update_application_restarts(&self, application: &str) -> bool {
+        self.update_services().any(|(key, service)| {
+            updates::includes_moondash(service)
+                && (key.eq_ignore_ascii_case(application)
+                    || updates::name(key, service).eq_ignore_ascii_case(application))
+        })
+    }
+
+    fn append_update_event(&mut self, ui: &Moondash, event: &Value) {
+        if let Some(application) = updates::text(event, "application") {
+            ui.set_update_application(application.into());
+            if self.external_update.is_some() {
+                self.external_update_application = application.to_owned();
+            }
+        }
+        if let Some(message) = updates::text(event, "message") {
+            let normalized = message.trim_start().to_ascii_lowercase();
+            self.update_failed |=
+                normalized.starts_with("error ") || normalized.starts_with("error:");
+            if self.update_log.row_count() == 250 {
+                self.update_log.remove(0);
+            }
+            self.update_log.push(message.into());
+        }
+    }
+
     fn install_update(&mut self, ui: &Moondash, all: bool, key: &str) {
         if !self.can_install_update(ui, all, key) {
             return;
@@ -1854,41 +1922,59 @@ impl State {
             return;
         }
         self.update_request = Some(UpdateRequest::Install);
-        self.update_failed = false;
-        self.update_restart_available = if all {
+        let restart_available = if all {
             self.update_services()
                 .any(|(_, service)| updates::includes_moondash(service))
         } else {
             updates::includes_moondash(service)
         };
-        self.update_log = Rc::new(VecModel::default());
-        ui.set_update_installing(if all { "*".into() } else { key.into() });
-        ui.set_update_error("".into());
-        ui.set_update_progress_error("".into());
-        ui.set_update_restart(false);
-        ui.set_update_application("".into());
-        ui.set_update_dialog_messages(self.update_log.clone().into());
-        ui.set_update_dialog("progress".into());
+        self.begin_update_progress(ui, if all { "*" } else { key }, "", restart_available);
         self.render_updates(ui);
     }
 
     fn update_event(&mut self, ui: &Moondash, event: &Value) {
         if self.update_request == Some(UpdateRequest::Install) {
-            if let Some(application) = updates::text(event, "application") {
-                ui.set_update_application(application.into());
-            }
-            if let Some(message) = updates::text(event, "message") {
-                let normalized = message.trim_start().to_ascii_lowercase();
-                self.update_failed |=
-                    normalized.starts_with("error ") || normalized.starts_with("error:");
-                if self.update_log.row_count() == 250 {
-                    self.update_log.remove(0);
-                }
-                self.update_log.push(message.into());
-            }
-        } else if event["complete"].as_bool() == Some(true) {
-            self.request_update_notifications();
+            self.append_update_event(ui, event);
+            return;
         }
+
+        let complete = event["complete"].as_bool() == Some(true);
+        if let Some(proc_id) = self.external_update {
+            if event["proc_id"].as_u64() != Some(proc_id) {
+                return;
+            }
+            self.append_update_event(ui, event);
+            if complete {
+                self.external_update = None;
+                self.external_update_application.clear();
+                if self.update_failed {
+                    ui.set_update_progress_error(tr(ui, "update_failed").into());
+                } else {
+                    self.update_log.push(tr(ui, "update_completed").into());
+                    ui.set_update_restart(self.update_restart_available);
+                }
+                self.update_restart_available = false;
+                self.render_updates(ui);
+                self.request_update_notifications();
+            }
+            return;
+        }
+
+        if complete {
+            self.request_update_notifications();
+            return;
+        }
+
+        let Some(proc_id) = event["proc_id"].as_u64() else {
+            return;
+        };
+        let application = updates::text(event, "application").unwrap_or("external");
+        self.external_update = Some(proc_id);
+        self.external_update_application = application.to_owned();
+        let restart_available = self.update_application_restarts(application);
+        self.begin_update_progress(ui, application, application, restart_available);
+        self.append_update_event(ui, event);
+        self.render_updates(ui);
     }
 
     fn update_reply(
@@ -4947,7 +5033,7 @@ impl State {
                 self.install_update(ui, false, argument);
             }
             "update-dismiss-error" => ui.set_update_error("".into()),
-            "update-close" if self.update_request != Some(UpdateRequest::Install) => {
+            "update-close" if !self.update_install_active() => {
                 fade_dialog_out(ui);
                 ui.set_update_dialog("".into());
             }
@@ -6477,15 +6563,159 @@ fn slide_direction(from: (&str, &str), to: (&str, &str)) -> (i32, i32) {
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_CONFIG, changed_notification_entries, filament_sensor_name, format_speed_percent,
-        klipper_message, listed_heater, network_error_details, row, slide_direction, start,
-        update_card_row, warning_messages,
+        App, DEFAULT_CONFIG, UpdateRequest, changed_notification_entries, filament_sensor_name,
+        format_speed_percent, klipper_message, listed_heater, network_error_details, row,
+        slide_direction, start, update_card_row, warning_messages,
     };
     use crate::tools::public_device;
     use crate::{Moondash, Notification, NotificationLevel};
-    use serde_json::json;
+    use serde_json::{Value, json};
     use slint::{ComponentHandle, Model, ModelRc, VecModel};
     use std::{cell::RefCell, rc::Rc, time::Duration};
+
+    fn update_test_app() -> (tempfile::TempDir, tokio::runtime::Runtime, Moondash, App) {
+        i_slint_backend_testing::init_no_event_loop();
+        let directory = tempfile::tempdir().unwrap();
+        let config_path = directory.path().join("moondash.cfg");
+        std::fs::write(&config_path, DEFAULT_CONFIG).unwrap();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let ui = Moondash::new().unwrap();
+        let app = start(&ui, config_path, runtime.handle().clone()).unwrap();
+        (directory, runtime, ui, app)
+    }
+
+    #[test]
+    fn external_update_progress_tracks_matching_process_across_status_replies() {
+        let (_directory, _runtime, ui, app) = update_test_app();
+        let mut state = app._state.borrow_mut();
+
+        state.update_event(
+            &ui,
+            &json!({"proc_id": 9, "complete": true, "message": "already done"}),
+        );
+        assert_eq!(ui.get_update_dialog().as_str(), "");
+
+        state.update_event(
+            &ui,
+            &json!({
+                "proc_id": 41,
+                "application": "Moonraker",
+                "message": "starting update",
+                "complete": false,
+            }),
+        );
+        assert_eq!(state.external_update, Some(41));
+        assert_eq!(ui.get_update_dialog().as_str(), "progress");
+        assert_eq!(ui.get_update_application().as_str(), "Moonraker");
+        assert!(ui.get_update_busy());
+        assert_eq!(ui.get_update_dialog_messages().row_count(), 1);
+        state.action(&ui, "update-close", "");
+        assert_eq!(ui.get_update_dialog().as_str(), "progress");
+
+        state.update_request = Some(UpdateRequest::Status);
+        state.update_reply(&ui, UpdateRequest::Status, Ok(json!({"version_info": {}})));
+        assert_eq!(state.external_update, Some(41));
+        assert!(ui.get_update_busy());
+
+        state.update_event(
+            &ui,
+            &json!({
+                "proc_id": 42,
+                "application": "Klipper",
+                "message": "unrelated completion",
+                "complete": true,
+            }),
+        );
+        assert_eq!(state.external_update, Some(41));
+        assert_eq!(ui.get_update_dialog_messages().row_count(), 1);
+
+        state.update_event(
+            &ui,
+            &json!({
+                "proc_id": 41,
+                "application": "Moonraker",
+                "message": "finished update",
+                "complete": true,
+            }),
+        );
+        assert_eq!(state.external_update, None);
+        assert!(!ui.get_update_busy());
+        assert_eq!(ui.get_update_installing().as_str(), "");
+        assert_eq!(ui.get_update_dialog_messages().row_count(), 3);
+    }
+
+    #[test]
+    fn external_update_errors_and_disconnects_finish_progress_safely() {
+        let (_directory, _runtime, ui, app) = update_test_app();
+        let mut state = app._state.borrow_mut();
+        state.update_event(
+            &ui,
+            &json!({
+                "proc_id": 51,
+                "application": "Moonraker",
+                "message": "ERROR: update failed",
+                "complete": false,
+            }),
+        );
+        state.update_event(
+            &ui,
+            &json!({"proc_id": 51, "application": "Moonraker", "complete": true}),
+        );
+        assert_eq!(state.external_update, None);
+        assert!(!ui.get_update_progress_error().is_empty());
+        assert_eq!(ui.get_update_dialog_messages().row_count(), 1);
+
+        state.update_event(
+            &ui,
+            &json!({
+                "proc_id": 52,
+                "application": "Klipper",
+                "message": "starting update",
+                "complete": false,
+            }),
+        );
+        state.online = true;
+        state.event(
+            &ui,
+            crate::moonraker::Event::Disconnected("test disconnect".into()),
+        );
+        assert_eq!(state.external_update, None);
+        assert!(
+            ui.get_update_progress_error()
+                .as_str()
+                .contains("disconnect")
+        );
+        assert_eq!(ui.get_update_installing().as_str(), "");
+    }
+
+    #[test]
+    fn local_update_broadcasts_remain_owned_by_the_rpc_reply() {
+        let (_directory, _runtime, ui, app) = update_test_app();
+        let mut state = app._state.borrow_mut();
+        state.update_request = Some(UpdateRequest::Install);
+        state.begin_update_progress(&ui, "moonraker", "", false);
+        state.update_event(
+            &ui,
+            &json!({
+                "proc_id": 61,
+                "application": "Moonraker",
+                "message": "update output",
+                "complete": true,
+            }),
+        );
+        assert!(state.update_request == Some(UpdateRequest::Install));
+        assert_eq!(state.external_update, None);
+        assert_eq!(ui.get_update_installing().as_str(), "moonraker");
+
+        state.update_reply(&ui, UpdateRequest::Install, Ok(Value::Null));
+        assert!(state.update_request.is_none());
+        assert_eq!(ui.get_update_installing().as_str(), "");
+        assert_eq!(ui.get_update_dialog_messages().row_count(), 2);
+    }
 
     #[test]
     fn card_replies_update_only_the_matching_file_row() {

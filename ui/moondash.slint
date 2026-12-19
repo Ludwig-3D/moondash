@@ -200,8 +200,15 @@ export component Moondash inherits Window {
     in property <int> file-sort;
     in property <int> file-columns-config;
     in property <int> file-rows-config;
-    out property <int> file-columns: root.file-columns-config > 0 ? root.file-columns-config : root.width < 800px || root.height < 480px ? 3 : root.width >= 1920px && root.height >= 1080px ? 6 : 4;
-    out property <int> file-rows: root.file-rows-config > 0 ? root.file-rows-config : root.width < 800px || root.height < 480px ? 2 : root.width >= 1920px && root.height >= 1080px ? 4 : 3;
+    // Transpose the automatic grid on rotation, keeping the same files on each page.
+    private property <length> short-side: min(root.width, root.height);
+    private property <length> long-side: max(root.width, root.height);
+    private property <bool> small-grid: root.long-side < 800px || root.short-side < 480px;
+    private property <bool> large-grid: root.long-side >= 1920px && root.short-side >= 1080px;
+    private property <int> grid-long: root.small-grid ? 3 : root.large-grid ? 6 : 4;
+    private property <int> grid-short: root.small-grid ? 2 : root.large-grid ? 4 : 3;
+    out property <int> file-columns: root.file-columns-config > 0 ? root.file-columns-config : root.portrait ? root.grid-short : root.grid-long;
+    out property <int> file-rows: root.file-rows-config > 0 ? root.file-rows-config : root.portrait ? root.grid-long : root.grid-short;
     in-out property <int> file-page;
     in property <float> progress;
     in property <string> layers: "—";
@@ -390,16 +397,28 @@ export component Moondash inherits Window {
     }
 
 
-    HorizontalLayout {
+    // Portrait screens (e.g. a rotated display) get the navigation as a bottom bar.
+    private property <bool> portrait: root.height > root.width;
+    private property <length> rail-size: 58px;
+
+    Rectangle {
         x: 0px; y: 0px; width: root.width; height: root.height;
         visible: !root.starting;
         Rectangle {
-            width: 58px;
+            x: 0px;
+            y: root.portrait ? parent.height - root.rail-size : 0px;
+            width: root.portrait ? parent.width : root.rail-size;
+            height: root.portrait ? root.rail-size : parent.height;
             background: Palette.background;
 
-            VerticalLayout {
-                padding-top: 17px;
-                padding-bottom: 17px;
+            FlexboxLayout {
+                flex-direction: root.portrait ? row : column;
+                flex-wrap: no-wrap;
+                alignment: stretch;
+                padding-left: root.portrait ? 8px : 0px;
+                padding-right: root.portrait ? 8px : 0px;
+                padding-top: root.portrait ? 0px : 17px;
+                padding-bottom: root.portrait ? 0px : 17px;
                 spacing: 5px;
                 RailButton { icon: Icons.home-variant; active: root.page == "home"; accessible-label: I18n.text("home"); clicked => { root.navigate("home", ""); } }
                 RailButton { icon: Icons.tune-vertical-variant; active: root.page == "tune"; accessible-label: I18n.text("controls"); clicked => { root.navigate("tune", "motion"); } }
@@ -416,10 +435,15 @@ export component Moondash inherits Window {
         }
 
         // Single-entry model keyed by page: each page switch creates a fresh Wipe,
-        // pushing vertically in rail order.
+        // pushing in navigation order.
         for page-key in [root.page]: Wipe {
-            horizontal-stretch: 1;
-            direction-y: root.page-direction;
+            x: root.portrait ? 0px : root.rail-size;
+            y: 0px;
+            width: root.portrait ? parent.width : parent.width - root.rail-size;
+            height: root.portrait ? parent.height - root.rail-size : parent.height;
+            // Pages slide along the navigation: sideways when it is a bottom bar.
+            direction-x: root.portrait ? root.page-direction : 0;
+            direction-y: root.portrait ? 0 : root.page-direction;
             previous: root.transition-snapshot;
             window-width: root.width;
             window-height: root.height;
@@ -427,7 +451,7 @@ export component Moondash inherits Window {
                 width: parent.width;
                 height: parent.height;
                 afc-units: root.afc-units;
-                horizontal-stretch: 1;
+                portrait: root.portrait;
 
                 online: root.online;
                 ready: root.ready;
@@ -448,7 +472,7 @@ export component Moondash inherits Window {
                 jobs: root.jobs;
                 stats-enabled: root.stats-enabled;
                 stats: root.dashboard-stats;
-                stats-width: min(260px, root.width * 0.34);
+                stats-width: min(260px, root.width * (root.portrait ? 0.5 : 0.34));
                 notifications: root.notifications;
                 notification-width: root.width * 0.4;
                 action(name, argument) => { root.action(name, argument); }
@@ -458,6 +482,7 @@ export component Moondash inherits Window {
                 width: parent.width;
                 height: parent.height;
                 horizontal-stretch: 1;
+                padding-left: root.portrait ? 8px : 0px;
                 padding-right: 8px;
                 padding-top: 8px;
                 padding-bottom: 8px;
@@ -466,7 +491,8 @@ export component Moondash inherits Window {
                 if root.page == "tune" || root.page == "settings": TabBar {
                     tabs: root.page-tabs;
                     active: root.tab;
-                    stretch: root.page == "settings";
+                    stretch: root.page == "settings" || root.portrait;
+                    wrap-tabs: root.portrait && root.width < 700px && root.page-tabs.length > 3;
                     select(key) => { root.navigate(root.page, key); }
                 }
 

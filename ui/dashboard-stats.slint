@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 import { I18n } from "i18n.slint";
 import { Label, Palette } from "widgets.slint";
 
@@ -200,13 +201,12 @@ component HostTile inherits Rectangle {
     min-width: 0px;
     preferred-width: 0px;
     horizontal-stretch: 1;
-    height: 41px;
     VerticalLayout {
         padding-top: 3px;
         padding-bottom: 3px;
         padding-left: 5px;
         padding-right: 5px;
-        alignment: start;
+        alignment: center;
         StackStat { caption: root.caption; value: root.value; }
         if root.fraction >= 0: MeterTrack { fraction: root.fraction; }
     }
@@ -218,12 +218,19 @@ export component DashboardStatsCard inherits Rectangle {
     border-radius: 8px;
     clip: true;
 
-    VerticalLayout {
-        padding: 4px;
-        spacing: 4px;
+    // A wide card sits below the print in portrait. Put host metrics next
+    // to the motion map so that both remain readable in the shorter space.
+    private property <bool> wide: root.width >= 400px;
 
-        Rectangle {
-            vertical-stretch: 1;
+    scroll := ScrollView {
+        horizontal-scrollbar-policy: always-off;
+        content-height: max(self.visible-height, root.wide ? 192px : 302px);
+        private property <length> column: root.wide ? (self.visible-width - 12px) / 2 : self.visible-width - 8px;
+
+        position := Rectangle {
+            x: 4px; y: 4px;
+            width: scroll.column;
+            height: scroll.content-height - (root.wide ? 8px : 196px);
             background: Palette.ink.transparentize(93.5%);
             border-radius: 8px;
             VerticalLayout {
@@ -246,7 +253,10 @@ export component DashboardStatsCard inherits Rectangle {
             }
         }
 
-        Rectangle {
+        filament := Rectangle {
+            x: root.wide ? position.width + 8px : 4px;
+            y: root.wide ? 4px : position.height + 8px;
+            width: scroll.column;
             height: 40px;
             border-radius: 8px;
             background: Palette.ink.transparentize(93.5%);
@@ -259,8 +269,12 @@ export component DashboardStatsCard inherits Rectangle {
             }
         }
 
-        Rectangle {
-            height: 140px;
+        host := Rectangle {
+            private property <length> row-height: (self.height - 14px) / 3;
+            x: filament.x;
+            y: filament.y + filament.height + 4px;
+            width: scroll.column;
+            height: scroll.content-height - self.y - 4px;
             border-radius: 8px;
             background: Palette.ink.transparentize(93.5%);
             VerticalLayout {
@@ -272,7 +286,7 @@ export component DashboardStatsCard inherits Rectangle {
                         min-width: 0px;
                         preferred-width: 0px;
                         horizontal-stretch: 1;
-                        height: 41px;
+                        height: host.row-height;
                         border-radius: 7px;
                         background: Palette.surface.transparentize(50%);
                         border-width: 1px;
@@ -280,6 +294,7 @@ export component DashboardStatsCard inherits Rectangle {
                         VerticalLayout {
                             padding: 4px;
                             spacing: 1px;
+                            alignment: center;
                             HorizontalLayout {
                                 height: 12px;
                                 Label { text: "CPU"; base-font-size: 10px; color: Palette.muted; horizontal-stretch: 1; }
@@ -297,16 +312,16 @@ export component DashboardStatsCard inherits Rectangle {
                             MeterTrack { fraction: root.stats.cpu.fraction; }
                         }
                     }
-                    HostTile { caption: I18n.text("stats_uptime"); value: root.stats.uptime; }
+                    HostTile { height: host.row-height; caption: I18n.text("stats_uptime"); value: root.stats.uptime; }
                 }
                 HorizontalLayout {
                     spacing: 3px;
-                    HostTile { caption: "RAM"; value: root.stats.ram.value; fraction: root.stats.ram.fraction; }
-                    HostTile { caption: "WebSockets"; value: root.stats.websockets; }
+                    HostTile { height: host.row-height; caption: "RAM"; value: root.stats.ram.value; fraction: root.stats.ram.fraction; }
+                    HostTile { height: host.row-height; caption: "WebSockets"; value: root.stats.websockets; }
                 }
                 HorizontalLayout {
                     spacing: 3px;
-                    HostTile { caption: I18n.text("storage"); value: root.stats.storage.value; fraction: root.stats.storage.fraction; }
+                    HostTile { height: host.row-height; caption: I18n.text("storage"); value: root.stats.storage.value; fraction: root.stats.storage.fraction; }
                     Rectangle { preferred-width: 0px; horizontal-stretch: 1; }
                 }
             }

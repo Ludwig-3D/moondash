@@ -324,7 +324,8 @@ component NotificationCard inherits Rectangle {
     }
 }
 
-export component Dashboard inherits HorizontalLayout {
+export component Dashboard inherits Rectangle {
+    in property <bool> portrait;
     in property <[AfcUnit]> afc-units;
 
     in property <bool> ready;
@@ -350,17 +351,33 @@ export component Dashboard inherits HorizontalLayout {
     in property <[Notification]> notifications;
     in property <length> notification-width: 260px;
     private property <bool> has-notifications: root.error != "" || root.notifications.length > 0;
-    private property <bool> compact-notifications: root.notification-width < 250px;
+    private property <bool> show-queue: root.ready && !root.printing && !root.paused && root.jobs.length > 0 && !root.has-notifications;
+    private property <bool> show-stats: root.stats-enabled && !root.has-notifications;
+    private property <bool> show-details: root.has-notifications || root.show-queue || root.show-stats;
     private property <bool> loaded: filename != "" && (printing || paused || finished);
     callback action(string, string);
 
-    spacing: 8px;
-    padding-top: 6px;
-    padding-bottom: 6px;
-    padding-right: 6px;
+    // In portrait, give the print and controls the full width. Keep alerts and
+    // the queue independently scrollable so they never move the print actions.
+    private property <length> inset: root.portrait ? 6px : 0px;
+    private property <length> inner-width: root.width - root.inset - 6px;
+    private property <length> inner-height: root.height - 12px;
+    private property <length> strip-size: root.portrait ? 66px : 64px;
+    private property <length> details-width: root.portrait ? root.inner-width
+        : root.has-notifications ? root.notification-width
+        : (root.show-stats ? root.stats-width : 0px) + (root.show-queue ? 174px : 0px)
+            + (root.show-stats && root.show-queue ? 8px : 0px);
+    private property <length> details-height: !root.portrait ? root.inner-height
+        : !root.loaded ? root.inner-height * 0.6
+        // Reserve space for the title, M117 message, progress and action buttons.
+        : min(root.inner-height * 0.37, root.inner-height - root.strip-size - 16px - 250px);
+    private property <length> list-width: root.show-stats && root.show-queue ? root.details-width - root.stats-width - 8px : root.details-width;
+    private property <bool> compact-notifications: root.list-width < 250px;
 
-    Rectangle {
-        horizontal-stretch: 1;
+    preview-card := Rectangle {
+        x: root.inset; y: 6px;
+        width: root.portrait ? root.inner-width : root.inner-width - root.strip-size - 8px - (root.show-details ? root.details-width + 8px : 0px);
+        height: !root.portrait ? root.inner-height : root.inner-height - root.strip-size - 8px - (root.show-details ? root.details-height + 8px : 0px);
         background: Palette.surface;
         border-radius: 8px;
         clip: true;
@@ -370,7 +387,7 @@ export component Dashboard inherits HorizontalLayout {
                 source: root.preview;
                 width: parent.width;
                 height: parent.height;
-                image-fit: cover;
+                image-fit: root.portrait ? contain : cover;
             }
 
             if root.preview.width == 0: Mdi {
@@ -436,10 +453,10 @@ export component Dashboard inherits HorizontalLayout {
         }
 
         if !root.loaded: Rectangle {
-            if root.online: Image {
+            if root.online || root.portrait: Image {
                 source: root.logo;
-                width: 128px;
-                height: 128px;
+                width: min(128px, parent.height);
+                height: self.width;
                 x: (parent.width - self.width) / 2;
                 y: (parent.height - self.height) / 2;
                 opacity: 0.6;
@@ -454,53 +471,75 @@ export component Dashboard inherits HorizontalLayout {
         }
     }
 
-    VerticalLayout {
-        width: 64px;
-        spacing: 8px;
-        for shortcut in root.macros: Tile {
+    shortcuts := Rectangle {
+        x: root.portrait ? root.inset : preview-card.x + preview-card.width + 8px;
+        y: root.portrait ? preview-card.y + preview-card.height + 8px : 6px;
+        width: root.portrait ? root.inner-width : root.strip-size;
+        height: root.portrait ? root.strip-size : root.inner-height;
+        private property <length> macro-size: 48px;
+        private property <length> offset: root.macros.length * (self.macro-size + 8px);
+
+        for shortcut[index] in root.macros: Tile {
+            x: root.portrait ? index * (shortcuts.macro-size + 8px) : 0px;
+            y: root.portrait ? 0px : index * (shortcuts.macro-size + 8px);
+            width: root.portrait ? shortcuts.macro-size : shortcuts.width;
+            height: root.portrait ? shortcuts.height : shortcuts.macro-size;
             icon: shortcut.icon;
             icon-size: 24px;
-            height: 48px;
             active: shortcut.active;
             enabled: root.ready;
             clicked => { root.action(shortcut.action, shortcut.argument); }
         }
 
-        Rectangle {
-            vertical-stretch: 1;
+        strip := Rectangle {
+            x: root.portrait ? shortcuts.offset : 0px;
+            y: root.portrait ? 0px : shortcuts.offset;
+            width: shortcuts.width - self.x;
+            height: shortcuts.height - self.y;
             border-radius: 5px;
             background: Palette.raised;
             clip: true;
+            private property <length> afc-size: root.afc-units.length == 0 ? 0px : root.portrait ? 58px : 42px;
+            private property <length> step: root.portrait ? (self.width - self.afc-size) / max(1, root.controls.length)
+                : min(67px, (self.height - self.afc-size) / max(1, root.controls.length));
 
-            VerticalLayout {
-                for control in root.controls: VerticalLayout {
-                    Tile {
-                        height: 66px;
-                        label: control.title;
-                        icon: control.icon;
-                        icon-size: 30px;
-                        stacked: true;
-                        border-radius: 0px;
-                        // The network button also works while Moonraker is disconnected.
-                        enabled: root.ready || control.action == "open-network";
-                        ink: control.tone;
-                        clicked => { root.action(control.action, control.argument); }
-                    }
-                    Rectangle { height: 1px; background: Palette.divider; }
+            for control[index] in root.controls: Tile {
+                x: root.portrait ? index * strip.step : 0px;
+                y: root.portrait ? 0px : index * strip.step;
+                width: root.portrait ? strip.step - 1px : strip.width;
+                height: root.portrait ? strip.height : strip.step - 1px;
+                label: control.title;
+                icon: control.icon;
+                icon-size: 30px;
+                stacked: true;
+                border-radius: 0px;
+                // The network button also works while Moonraker is disconnected.
+                enabled: root.ready || control.action == "open-network";
+                ink: control.tone;
+                clicked => { root.action(control.action, control.argument); }
+                Rectangle {
+                    x: root.portrait ? parent.width : 0px;
+                    y: root.portrait ? 0px : parent.height;
+                    width: root.portrait ? 1px : parent.width;
+                    height: root.portrait ? parent.height : 1px;
+                    background: Palette.divider;
                 }
-                Rectangle { vertical-stretch: 1; }
-                // AFC lanes at the bottom, like the Tauri shortcut bar.
-                if root.afc-units.length > 0: Rectangle { height: 1px; background: Palette.divider; }
-                if root.afc-units.length > 0: AfcStrip {
-                    units: root.afc-units;
-                    open(unit) => { root.action("afc-open-unit", unit); }
-                }
+            }
+            if root.afc-units.length > 0: AfcStrip {
+                x: root.portrait ? strip.width - strip.afc-size : 0px;
+                y: root.portrait ? (strip.height - self.height) / 2 : strip.height - self.height;
+                width: root.portrait ? strip.afc-size : strip.width;
+                units: root.afc-units;
+                open(unit) => { root.action("afc-open-unit", unit); }
             }
         }
     }
 
-    if root.has-notifications || (!root.printing && !root.paused && root.jobs.length > 0): Rectangle {
-        width: root.has-notifications ? root.notification-width : 174px;
+    if root.has-notifications || root.show-queue: Rectangle {
+        x: root.width - root.details-width - 6px;
+        y: root.height - root.details-height - 6px;
+        width: root.list-width;
+        height: root.details-height;
         background: Palette.surface;
         border-radius: 8px;
         clip: true;
@@ -524,7 +563,7 @@ export component Dashboard inherits HorizontalLayout {
                     action(name, argument) => { root.action(name, argument); }
                 }
 
-                if root.ready && !root.has-notifications && !root.printing && !root.paused && root.jobs.length > 0: VerticalLayout {
+                if root.show-queue: VerticalLayout {
                     spacing: 5px;
                     Label { text: I18n.text("job_queue"); font-weight: 700; }
                     for job in root.jobs: Tile {
@@ -538,8 +577,11 @@ export component Dashboard inherits HorizontalLayout {
         }
     }
 
-    if root.stats-enabled && !root.has-notifications: DashboardStatsCard {
-        width: root.stats-width;
+    if root.show-stats: DashboardStatsCard {
+        x: root.width - self.width - 6px;
+        y: root.height - self.height - 6px;
+        width: root.show-queue ? root.stats-width : root.details-width;
+        height: root.details-height;
         stats: root.stats;
     }
 }

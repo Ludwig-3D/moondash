@@ -150,6 +150,7 @@ export component LockScreen inherits Rectangle {
     callback unlock(string);
     callback emergency;
 
+    private property <bool> portrait: root.height > root.width;
     private property <bool> pin-stage;
     private property <string> pin;
     private property <length> drag;
@@ -239,7 +240,7 @@ export component LockScreen inherits Rectangle {
 
         VerticalLayout {
             padding: 24px;
-            padding-top: 28px;
+            padding-top: root.can-stop && root.portrait ? 76px : 28px;
             spacing: 6px;
 
             Label {
@@ -360,11 +361,15 @@ export component LockScreen inherits Rectangle {
         width: root.width;
         height: root.height;
         from-y: 12px;
-        HorizontalLayout {
+        FlexboxLayout {
+            flex-direction: root.portrait ? column : row;
+            flex-wrap: no-wrap;
+            alignment: stretch;
             padding: 24px;
-            spacing: 32px;
+            spacing: root.portrait ? 12px : 32px;
             VerticalLayout {
                 horizontal-stretch: 1;
+                vertical-stretch: 1;
                 alignment: center;
                 spacing: 18px;
                 Mdi { text: Icons.lock-outline; font-size: 40px; height: 44px; color: Palette.accent; horizontal-alignment: center; }
@@ -394,7 +399,9 @@ export component LockScreen inherits Rectangle {
                 }
             }
             VerticalLayout {
-                width: min(root.width * 0.48, 340px);
+                width: root.portrait ? min(root.width - 48px, 440px) : min(root.width * 0.48, 340px);
+                height: root.portrait ? min(440px, root.height - 288px) : root.height - 48px;
+                cross-axis-self-alignment: center;
                 PinPad {
                     vertical-stretch: 1;
                     left-icon: Icons.lock-outline;
@@ -416,6 +423,7 @@ export component PinDialog inherits Rectangle {
     callback done(string);
     callback cancel;
     callback remove-last(string) -> string;
+    private property <bool> portrait: root.height > root.width;
     private property <bool> confirming;
     private property <string> first;
     private property <string> pin;
@@ -424,19 +432,23 @@ export component PinDialog inherits Rectangle {
     background: #00000099;
     TouchArea {}
 
-    Rectangle {
-        width: min(parent.width - 24px, 640px);
-        height: min(parent.height - 24px, 400px);
+    card := Rectangle {
+        width: min(parent.width - 24px, root.portrait ? 460px : 640px);
+        height: min(parent.height - 24px, root.portrait ? 560px : 400px);
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         border-radius: 8px;
         background: Palette.surface;
 
-        HorizontalLayout {
+        FlexboxLayout {
+            flex-direction: root.portrait ? column : row;
+            flex-wrap: no-wrap;
+            alignment: stretch;
             padding: 20px;
-            spacing: 24px;
+            spacing: root.portrait ? 12px : 24px;
             VerticalLayout {
                 horizontal-stretch: 1;
+                vertical-stretch: 1;
                 alignment: center;
                 spacing: 16px;
                 Label {
@@ -455,7 +467,8 @@ export component PinDialog inherits Rectangle {
                 }
             }
             VerticalLayout {
-                width: min(parent.width * 0.5, 300px);
+                width: root.portrait ? card.width - 40px : min(card.width * 0.5, 300px);
+                height: root.portrait ? card.height - 176px : card.height - 40px;
                 spacing: 10px;
                 PinPad {
                     vertical-stretch: 1;

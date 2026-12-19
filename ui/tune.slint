@@ -59,14 +59,22 @@ export component MotionPanel inherits Rectangle {
     in property <[Row]> controls;
     in property <[FilamentSensor]> sensors;
     callback action(string, string);
-    private property <bool> compact: root.width < 650px || root.height < 330px;
+    // Portrait: jog controls on top, sensors and filament side by side below.
+    private property <bool> portrait: root.height > root.width;
+    private property <bool> compact: root.portrait ? root.width < 360px : root.width < 650px || root.height < 330px;
+    private property <length> gap: 14px;
+    private property <length> side-width: root.portrait ? (root.width - root.gap) / 2 : root.compact ? 82px : 112px;
+    private property <length> jog-height: root.portrait ? min(jog.preferred-height + 24px, root.height * 0.6) : root.height;
+    private property <length> lists-y: root.portrait ? root.jog-height + root.gap : 0px;
 
-    HorizontalLayout {
+    Rectangle {
         x: 0px; y: 0px; width: root.width; height: root.height;
-        spacing: 14px;
 
         Rectangle {
-            width: root.compact ? 82px : 112px;
+            x: 0px;
+            y: root.lists-y;
+            width: root.side-width;
+            height: root.height - root.lists-y;
             background: Palette.raised; border-radius: 6px;
             ScrollView {
                 VerticalLayout {
@@ -96,8 +104,11 @@ export component MotionPanel inherits Rectangle {
             }
         }
 
-        HorizontalLayout {
-            horizontal-stretch: 1;
+        jog := HorizontalLayout {
+            x: root.portrait ? 0px : root.side-width + root.gap;
+            y: 0px;
+            width: root.portrait ? root.width : root.width - 2 * (root.side-width + root.gap);
+            height: root.jog-height;
             alignment: center;
             spacing: root.compact ? 10px : 20px;
 
@@ -162,7 +173,10 @@ export component MotionPanel inherits Rectangle {
         }
 
         Rectangle {
-            width: root.compact ? 82px : 112px;
+            x: root.width - root.side-width;
+            y: root.lists-y;
+            width: root.side-width;
+            height: root.height - root.lists-y;
             background: Palette.raised;
             border-radius: 6px;
             clip: true;

@@ -56,7 +56,7 @@ component SettingField inherits Rectangle {
         padding-left: 16px;
         padding-right: 12px;
         spacing: 8px;
-        Label { text: root.value; horizontal-stretch: 1; }
+        Label { text: root.value; horizontal-stretch: 1; wrap: word-wrap; }
         Mdi { text: root.icon; width: 22px; font-size: 20px; color: Palette.muted; }
     }
     field-touch := TouchArea {
@@ -114,7 +114,7 @@ component ThemeSlider inherits Rectangle {
         ? clamp((root.value - root.minimum) / (root.maximum - root.minimum), 0, 1) : 0;
     private property <length> handle-x: root.inset + (root.width - 2 * root.inset) * root.fraction;
     horizontal-stretch: 1;
-    min-width: 80px;
+    min-width: 48px;
     min-height: 32px;
     accessible-role: slider;
     accessible-value: round(root.value);
@@ -215,6 +215,30 @@ struct ScaleSlot {
     width: length,
 }
 
+component SettingRow inherits VerticalLayout {
+    in property <string> caption;
+    in property <length> form-width;
+    private property <bool> stacked: root.form-width < 420px;
+    spacing: 6px;
+
+    if root.stacked: Label {
+        text: root.caption;
+        font-weight: 600;
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        spacing: root.form-width < 520px ? 8px : 20px;
+        if !root.stacked: Label {
+            text: root.caption;
+            font-weight: 600;
+            wrap: word-wrap;
+            width: min(320px, root.form-width * 0.42);
+        }
+        @children
+    }
+}
+
 export component ConfigForm inherits Rectangle {
     in property <[Row]> entries;
     in property <int> display-scale;
@@ -236,6 +260,10 @@ export component ConfigForm inherits Rectangle {
     private property <length> menu-height: root.menu-options.length * 40px + 8px;
     private property <ScaleSlot> display-scale-slot;
     private property <ScaleSlot> font-scale-slot;
+
+    // Menus are positioned from the field's location when opened.
+    changed width => { root.menu-action = ""; }
+    changed height => { root.menu-action = ""; }
 
     function open-menu(action: string, options: [SettingOption], selected: int, x: length, y: length, width: length) {
         root.menu-options = options;
@@ -270,14 +298,9 @@ export component ConfigForm inherits Rectangle {
             spacing: 18px;
             alignment: start;
 
-            for entry in root.entries: HorizontalLayout {
-                spacing: 20px;
-
-                Label {
-                    text: entry.title;
-                    width: min(320px, root.width * 0.42);
-                    font-weight: 600;
-                }
+            for entry in root.entries: SettingRow {
+                caption: entry.title;
+                form-width: root.width;
 
                 if entry.action == "config-toggle": HorizontalLayout {
                     horizontal-stretch: 1;

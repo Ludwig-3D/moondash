@@ -6803,6 +6803,63 @@ mod tests {
     }
 
     #[test]
+    fn rotation_reflows_navigation_and_preserves_the_file_page() {
+        use slint::{
+            LogicalPosition, LogicalSize,
+            platform::{PointerEventButton, WindowEvent},
+        };
+
+        let (_directory, _runtime, ui, _app) = update_test_app();
+        ui.global::<super::Motion>().set_enabled(false);
+        ui.set_connected_once(true);
+        let window = ui.window();
+        let tap = |x, y| {
+            let position = LogicalPosition::new(x, y);
+            let button = PointerEventButton::Left;
+            window.dispatch_event(WindowEvent::PointerMoved { position });
+            window.dispatch_event(WindowEvent::PointerPressed { position, button });
+            window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        };
+
+        window.set_size(LogicalSize::new(800.0, 480.0));
+        tap(29.0, 240.0);
+        assert_eq!(ui.get_page(), "files");
+        assert_eq!((ui.get_file_columns(), ui.get_file_rows()), (4, 3));
+        ui.set_file_page(2);
+        window.set_size(LogicalSize::new(480.0, 800.0));
+        assert_eq!(ui.get_file_page(), 2);
+        assert_eq!((ui.get_file_columns(), ui.get_file_rows()), (3, 4));
+        ui.set_file_columns_config(2);
+        ui.set_file_rows_config(5);
+        assert_eq!((ui.get_file_columns(), ui.get_file_rows()), (2, 5));
+
+        tap(335.0, 770.0);
+        assert_eq!(ui.get_page(), "settings");
+        tap(400.0, 75.0);
+        assert_eq!(ui.get_tab(), "updates");
+        window.set_size(LogicalSize::new(800.0, 480.0));
+        assert_eq!(ui.get_tab(), "updates");
+        tap(29.0, 60.0);
+        assert_eq!(ui.get_page(), "home");
+
+        window.set_size(LogicalSize::new(480.0, 800.0));
+        ui.set_printing(true);
+        ui.set_print_name("part.gcode".into());
+        ui.set_ready(true);
+        ui.set_message("Check filament".into());
+        let actions = Rc::new(RefCell::new(Vec::new()));
+        ui.on_action({
+            let actions = actions.clone();
+            move |action, _| actions.borrow_mut().push(action.to_string())
+        });
+        // The notification list must leave the print, heater and rail controls reachable.
+        tap(55.0, 350.0);
+        tap(60.0, 425.0);
+        tap(430.0, 770.0);
+        assert_eq!(&*actions.borrow(), &["pause", "heater", "emergency"]);
+    }
+
+    #[test]
     fn print_file_grid_swipes_change_pages_without_selecting_cards() {
         use slint::{
             LogicalPosition, LogicalSize,

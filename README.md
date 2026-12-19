@@ -25,6 +25,20 @@ as `moondash_logo.png`, `.webp`, `.jpg`, or `.gif`.
 English and German interface strings live in `src/locales/en.json` and
 `src/locales/de.json`. Both Slint and Rust use these catalogs.
 
+### Portrait displays
+
+Moondash switches to portrait layout whenever the window is taller than it is
+wide. Navigation moves to the bottom, and the dashboard puts shortcuts and
+notifications below the print preview. The automatic file grid swaps rows and
+columns on rotation. Explicit grid settings stay as configured.
+
+On a Wayland kiosk with output management support, choose **Settings → Settings
+→ Display orientation** and select **90°** or **270°** to turn the display.
+This rotates all enabled outputs. If the desktop already handles rotation,
+leave Moondash's orientation at **0°**.
+
+### Rendering
+
 Moondash renders with **OpenGL** (Slint's FemtoVG renderer) and falls back to
 Slint's software renderer if OpenGL fails. Settings can force the software
 renderer. Startup logs report the renderer used. To force a particular renderer

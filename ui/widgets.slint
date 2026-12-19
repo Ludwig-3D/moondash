@@ -172,6 +172,7 @@ export component RailButton inherits Tile {
     fill: Palette.background;
     background: Palette.background;
     ink: self.active ? Palette.accent : Palette.muted;
+    horizontal-stretch: 1;
     vertical-stretch: 1;
 }
 
@@ -215,6 +216,7 @@ export component TabBar inherits Rectangle {
     in property <string> active;
     in property <bool> stretch;
     in property <length> tab-padding: 16px;
+    in property <bool> wrap-tabs;
     callback select(string);
 
     private property <length> pill-x;
@@ -227,32 +229,70 @@ export component TabBar inherits Rectangle {
         triggered => { root.placed = true; }
     }
 
-    height: 40px;
+    height: root.wrap-tabs ? 88px : 40px;
 
-    Rectangle {
-        x: root.pill-x;
-        y: 4px;
-        width: root.pill-width;
-        height: parent.height - 8px;
-        border-radius: 6px;
-        background: Palette.accent.transparentize(84%);
-        animate x, width { duration: root.placed ? Motion.tab : 0ms; easing: ease-in-out; }
-    }
-
-    HorizontalLayout {
-        padding: 4px;
-        spacing: 2px;
-        alignment: root.stretch ? LayoutAlignment.stretch : LayoutAlignment.start;
+    if root.wrap-tabs: FlexboxLayout {
+        spacing: 4px;
         for tab in root.tabs: TabButton {
+            width: (root.width + 4px) / ceil(root.tabs.length / 2) - 4px;
+            height: 42px;
             label: tab.text-key != "" ? I18n.text(tab.text-key) : tab.label;
             active: tab.key == root.active;
-            stretch: root.stretch;
-            horizontal-padding: root.tab-padding;
+            background: self.active ? Palette.accent.transparentize(84%) : transparent;
+            border-radius: 6px;
             clicked => { root.select(tab.key); }
-            init => { if self.active { root.pill-x = self.x; root.pill-width = self.width; } }
-            changed active => { if self.active { root.pill-x = self.x; root.pill-width = self.width; } }
-            changed x => { if self.active { root.pill-x = self.x; } }
-            changed width => { if self.active { root.pill-width = self.width; } }
+        }
+    }
+
+    // Tabs that don't fit (narrow or portrait screens) scroll sideways instead of
+    // being cut off, and the active one is scrolled into view.
+    private property <length> tabs-width: row.preferred-width;
+    private property <bool> overflow: root.tabs-width > root.width;
+    function reveal() {
+        if root.overflow {
+            flick.content-x = clamp((root.width - root.pill-width) / 2 - root.pill-x, root.width - root.tabs-width, 0px);
+        } else {
+            flick.content-x = 0px;
+        }
+    }
+    changed pill-x => { root.reveal(); }
+    changed pill-width => { root.reveal(); }
+    changed width => { root.reveal(); }
+    changed tabs-width => { root.reveal(); }
+
+    flick := Flickable {
+        visible: !root.wrap-tabs;
+        content-width: root.overflow ? root.tabs-width : root.width;
+        content-height: root.height;
+        interactive: root.overflow;
+
+        Rectangle {
+            x: root.pill-x;
+            y: 4px;
+            width: root.pill-width;
+            height: root.height - 8px;
+            border-radius: 6px;
+            background: Palette.accent.transparentize(84%);
+            animate x, width { duration: root.placed ? Motion.tab : 0ms; easing: ease-in-out; }
+        }
+
+        row := HorizontalLayout {
+            width: flick.content-width;
+            height: root.height;
+            padding: 4px;
+            spacing: 2px;
+            alignment: root.stretch ? LayoutAlignment.stretch : LayoutAlignment.start;
+            for tab in root.tabs: TabButton {
+                label: tab.text-key != "" ? I18n.text(tab.text-key) : tab.label;
+                active: tab.key == root.active;
+                stretch: root.stretch;
+                horizontal-padding: root.tab-padding;
+                clicked => { root.select(tab.key); }
+                init => { if self.active { root.pill-x = self.x; root.pill-width = self.width; } }
+                changed active => { if self.active { root.pill-x = self.x; root.pill-width = self.width; } }
+                changed x => { if self.active { root.pill-x = self.x; } }
+                changed width => { if self.active { root.pill-width = self.width; } }
+            }
         }
     }
 }

@@ -88,15 +88,22 @@ export component NetworkPanel inherits Rectangle {
     in property <image> web-qr;
     in property <string> web-url;
     callback action(string, string);
-    private property <length> qr-size: root.width >= 680px ? 160px : min(128px, root.width * 0.2);
+    // Narrow (portrait) screens stack the two columns.
+    private property <bool> stacked: root.width < 600px;
+    private property <length> column-width: root.stacked ? scroll.visible-width : (scroll.visible-width - 16px) / 2;
+    private property <length> qr-size: root.width >= 680px ? 160px : root.stacked ? min(128px, root.width * 0.3) : min(128px, root.width * 0.2);
 
     scroll := ScrollView {
         horizontal-scrollbar-policy: always-off;
-        HorizontalLayout {
-            spacing: 16px;
+        Rectangle {
+            y: 0px;
+            height: root.stacked ? left.preferred-height + 16px + right.preferred-height : max(left.preferred-height, right.preferred-height);
 
-            VerticalLayout {
-                width: (scroll.visible-width - 16px) / 2;
+            left := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: root.column-width;
+                height: self.preferred-height;
                 alignment: start;
                 spacing: 16px;
 
@@ -158,8 +165,11 @@ export component NetworkPanel inherits Rectangle {
                 }
             }
 
-            VerticalLayout {
-                width: (scroll.visible-width - 16px) / 2;
+            right := VerticalLayout {
+                x: root.stacked ? 0px : root.column-width + 16px;
+                y: root.stacked ? left.preferred-height + 16px : 0px;
+                width: root.column-width;
+                height: self.preferred-height;
                 alignment: start;
                 spacing: 16px;
 

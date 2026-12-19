@@ -17,6 +17,7 @@ mod tools;
 mod trackpad;
 mod updates;
 mod version;
+mod wayland_output;
 mod wayland_power;
 mod webcam;
 

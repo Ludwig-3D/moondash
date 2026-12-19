@@ -15,7 +15,8 @@ use crate::{
     logging::Change,
     mesh_view,
     moonraker::{self, Call, Event},
-    network, renderer, resources, shortcuts, theme, tools, updates, version, wayland_power, webcam,
+    network, renderer, resources, shortcuts, theme, tools, updates, version, wayland_output,
+    wayland_power, webcam,
 };
 use serde_json::{Map, Value, json};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -158,6 +159,8 @@ struct State {
     filename: String,
     metadata: Value,
     jog_step: f64,
+    /// Display rotation last handed to the compositor; `None` until the first config load.
+    applied_rotation: Option<u16>,
     config_checked: Instant,
     refresh_at: Instant,
     webcams: Vec<webcam::Camera>,
@@ -275,6 +278,7 @@ pub fn start(
         filename: String::new(),
         metadata: Value::Null,
         jog_step: 10.,
+        applied_rotation: None,
         config_checked: Instant::now(),
         refresh_at: Instant::now(),
         webcams: Vec::new(),
@@ -541,6 +545,8 @@ impl State {
             log::info!(target: "moondash::config", "Moonraker endpoint changed");
             self.dismissed_notifications.clear();
         }
+
+        self.apply_rotation();
 
         let dark = self.config["styling"]["darkmode"].as_bool().unwrap_or(true);
         ui.set_dark(dark);
@@ -3537,6 +3543,13 @@ impl State {
                     renderer::Renderer::from_setting(&self.config).setting_name(),
                     "",
                 ));
+                rows.push(row(
+                    tr(ui, "orientation"),
+                    "",
+                    "config-rotation",
+                    &wayland_output::rotation_setting(&system["rotation"]).to_string(),
+                    "",
+                ));
                 let mut animations = row(
                     tr(ui, "animations"),
                     "",
@@ -4582,6 +4595,9 @@ impl State {
                     _ => renderer::request_restart(),
                 }
             }
+            "config-rotation" if matches!(argument, "0" | "90" | "180" | "270") => {
+                self.change_setting(ui, "system.rotation", argument);
+            }
             "unlock" => self.unlock(ui, argument),
             // Dev page: show the lock screen without waiting for the display to sleep.
             "dev-lock" => self.lock(ui),
@@ -5354,6 +5370,24 @@ impl State {
         Ok(())
     }
 
+    /// Hands the configured orientation to the compositor when it changed. Upright is
+    /// not forced at startup, so a desktop session keeps its own output setup.
+    fn apply_rotation(&mut self) {
+        let degrees = wayland_output::rotation_setting(&self.config["system"]["rotation"]);
+        let previous = self.applied_rotation.replace(degrees);
+        if previous == Some(degrees) || (previous.is_none() && degrees == 0) {
+            return;
+        }
+        let tx = self.background.clone();
+        std::thread::spawn(move || {
+            let result = wayland_output::set_rotation(degrees).map(|()| Value::Null);
+            if let Err(error) = &result {
+                log::warn!(target: "moondash::display", "rotating the display failed: {error}");
+            }
+            let _ = tx.send(Background::Reply("display-rotation".into(), result));
+        });
+    }
+
     fn change_setting(&mut self, ui: &Moondash, path: &str, value: &str) {
         if let Err(error) = self.save_setting(ui, path, value) {
             ui.set_message(error.into());
@@ -5370,6 +5404,12 @@ impl State {
             return;
         }
         if self.afc_reply(ui, tag, &reply) {
+            return;
+        }
+        if tag == "display-rotation" {
+            if let Err(error) = reply {
+                ui.set_message(error.into());
+            }
             return;
         }
 

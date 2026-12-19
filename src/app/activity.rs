@@ -150,6 +150,7 @@ pub(super) fn setting_name(path: &str) -> &str {
         "system.lock_mode" => "Lock screen",
         "system.lock_pin" => "Lock screen PIN",
         "system.renderer" => "Renderer",
+        "system.rotation" => "Display orientation",
         "motion.invert_x" => "Invert X axis",
         "motion.invert_y" => "Invert Y axis",
         "motion.invert_z" => "Invert Z axis",
@@ -170,6 +171,7 @@ pub(super) fn setting_value(path: &str, config: &serde_json::Value) -> Option<St
         | "motion.invert_y"
         | "motion.invert_z" => toggle(false),
         "system.idle_timeout" => format!("{} s", value.as_u64().unwrap_or(900)),
+        "system.rotation" => format!("{}°", crate::wayland_output::rotation_setting(value)),
         "system.language" => match value.as_str() {
             Some("en") => "English".into(),
             Some("de") => "German".into(),

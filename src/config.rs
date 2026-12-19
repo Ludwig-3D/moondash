@@ -57,7 +57,8 @@ pub fn default_config() -> Value {
             "use_idle_timeout": true,
             "lock_mode": "swipe",
             "lock_pin": "",
-            "renderer": "auto"
+            "renderer": "auto",
+            "rotation": 0
         }
     })
 }

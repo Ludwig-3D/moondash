@@ -42,6 +42,11 @@ pub fn default_config() -> Value {
             "printfiles_grid_row": null,
             "printfiles_grid_columns": null
         },
+        "motion": {
+            "invert_x": false,
+            "invert_y": false,
+            "invert_z": false
+        },
         "dev": {
             "debug": false
         },

@@ -150,6 +150,9 @@ pub(super) fn setting_name(path: &str) -> &str {
         "system.lock_mode" => "Lock screen",
         "system.lock_pin" => "Lock screen PIN",
         "system.renderer" => "Renderer",
+        "motion.invert_x" => "Invert X axis",
+        "motion.invert_y" => "Invert Y axis",
+        "motion.invert_z" => "Invert Z axis",
         "websocket.ip" => "Moonraker address",
         _ => "Setting",
     }
@@ -161,7 +164,11 @@ pub(super) fn setting_value(path: &str, config: &serde_json::Value) -> Option<St
     let toggle = |default| value.as_bool().unwrap_or(default).to_string();
     Some(match path {
         "styling.darkmode" | "styling.animations" | "system.use_idle_timeout" => toggle(true),
-        "styling.advanced_states" | "dev.force_touch_keyboard" => toggle(false),
+        "styling.advanced_states"
+        | "dev.force_touch_keyboard"
+        | "motion.invert_x"
+        | "motion.invert_y"
+        | "motion.invert_z" => toggle(false),
         "system.idle_timeout" => format!("{} s", value.as_u64().unwrap_or(900)),
         "system.language" => match value.as_str() {
             Some("en") => "English".into(),

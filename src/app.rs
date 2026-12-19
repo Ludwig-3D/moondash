@@ -3582,6 +3582,22 @@ impl State {
                         "",
                     ));
                 }
+                for axis in ["x", "y", "z"] {
+                    let mut invert = row(
+                        tr(ui, &format!("invert_{axis}")),
+                        "",
+                        "config-toggle",
+                        &format!("motion.invert_{axis}"),
+                        tr(ui, "off"),
+                    );
+                    invert.active = self.config["motion"][format!("invert_{axis}")]
+                        .as_bool()
+                        .unwrap_or(false);
+                    if invert.active {
+                        invert.button = tr(ui, "on").into();
+                    }
+                    rows.push(invert);
+                }
                 rows.push(row(
                     tr(ui, "moonraker_ip"),
                     self.endpoint.borrow().as_str(),
@@ -4826,7 +4842,11 @@ impl State {
                 argument,
             ),
             "jog-plus" | "jog-minus" => {
-                let distance = if action == "jog-plus" {
+                let inverted = self.config["motion"]
+                    [format!("invert_{}", argument.to_ascii_lowercase())]
+                .as_bool()
+                .unwrap_or(false);
+                let distance = if (action == "jog-plus") != inverted {
                     self.jog_step
                 } else {
                     -self.jog_step

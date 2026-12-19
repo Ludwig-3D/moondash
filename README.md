@@ -28,8 +28,8 @@ English and German interface strings live in `src/locales/en.json` and
 ### Portrait displays
 
 Moondash switches to portrait layout whenever the window is taller than it is
-wide. Navigation moves to the bottom, and the dashboard puts shortcuts and
-notifications below the print preview. The automatic file grid swaps rows and
+wide. Navigation and dashboard shortcuts sit at the bottom, with notifications
+stacked above the shortcuts. The automatic file grid swaps rows and
 columns on rotation. Explicit grid settings stay as configured.
 
 On a Wayland kiosk with output management support, choose **Settings → Settings

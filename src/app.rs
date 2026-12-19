@@ -6846,17 +6846,23 @@ mod tests {
         ui.set_printing(true);
         ui.set_print_name("part.gcode".into());
         ui.set_ready(true);
+        ui.set_notifications(Default::default());
         ui.set_message("Check filament".into());
         let actions = Rc::new(RefCell::new(Vec::new()));
         ui.on_action({
             let actions = actions.clone();
             move |action, _| actions.borrow_mut().push(action.to_string())
         });
-        // The notification list must leave the print, heater and rail controls reachable.
-        tap(55.0, 350.0);
-        tap(60.0, 425.0);
+        // The heater shortcut stays in place when the notification is dismissed.
+        tap(60.0, 700.0);
+        ui.set_message("".into());
+        tap(60.0, 700.0);
+        tap(55.0, 625.0);
         tap(430.0, 770.0);
-        assert_eq!(&*actions.borrow(), &["pause", "heater", "emergency"]);
+        assert_eq!(
+            &*actions.borrow(),
+            &["heater", "heater", "pause", "emergency"]
+        );
     }
 
     #[test]

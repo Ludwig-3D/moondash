@@ -357,8 +357,8 @@ export component Dashboard inherits Rectangle {
     private property <bool> loaded: filename != "" && (printing || paused || finished);
     callback action(string, string);
 
-    // In portrait, give the print and controls the full width. Keep alerts and
-    // the queue independently scrollable so they never move the print actions.
+    // Keep portrait shortcuts within reach above the navigation. The list
+    // takes only the space it needs, with a cap to leave room for the preview.
     private property <length> inset: root.portrait ? 6px : 0px;
     private property <length> inner-width: root.width - root.inset - 6px;
     private property <length> inner-height: root.height - 12px;
@@ -367,10 +367,10 @@ export component Dashboard inherits Rectangle {
         : root.has-notifications ? root.notification-width
         : (root.show-stats ? root.stats-width : 0px) + (root.show-queue ? 174px : 0px)
             + (root.show-stats && root.show-queue ? 8px : 0px);
+    private property <length> details-limit: min(root.inner-height * 0.37,
+        max(0px, root.inner-height - root.strip-size - 16px - (root.loaded ? 274px : 128px)));
     private property <length> details-height: !root.portrait ? root.inner-height
-        : !root.loaded ? root.inner-height * 0.6
-        // Reserve space for the title, M117 message, progress and action buttons.
-        : min(root.inner-height * 0.37, root.inner-height - root.strip-size - 16px - 250px);
+        : root.show-stats ? root.details-limit : min(root.details-limit, detail-list.preferred-height);
     private property <length> list-width: root.show-stats && root.show-queue ? root.details-width - root.stats-width - 8px : root.details-width;
     private property <bool> compact-notifications: root.list-width < 250px;
 
@@ -378,7 +378,7 @@ export component Dashboard inherits Rectangle {
         x: root.inset; y: 6px;
         width: root.portrait ? root.inner-width : root.inner-width - root.strip-size - 8px - (root.show-details ? root.details-width + 8px : 0px);
         height: !root.portrait ? root.inner-height : root.inner-height - root.strip-size - 8px - (root.show-details ? root.details-height + 8px : 0px);
-        background: Palette.surface;
+        background: root.portrait && !root.loaded ? transparent : Palette.surface;
         border-radius: 8px;
         clip: true;
 
@@ -473,7 +473,7 @@ export component Dashboard inherits Rectangle {
 
     shortcuts := Rectangle {
         x: root.portrait ? root.inset : preview-card.x + preview-card.width + 8px;
-        y: root.portrait ? preview-card.y + preview-card.height + 8px : 6px;
+        y: root.portrait ? root.height - root.strip-size - 6px : 6px;
         width: root.portrait ? root.inner-width : root.strip-size;
         height: root.portrait ? root.strip-size : root.inner-height;
         private property <length> macro-size: 48px;
@@ -535,17 +535,21 @@ export component Dashboard inherits Rectangle {
         }
     }
 
-    if root.has-notifications || root.show-queue: Rectangle {
+    Rectangle {
         x: root.width - root.details-width - 6px;
-        y: root.height - root.details-height - 6px;
+        y: root.portrait ? shortcuts.y - root.details-height - 8px : 6px;
         width: root.list-width;
         height: root.details-height;
-        background: Palette.surface;
+        visible: root.has-notifications || root.show-queue;
+        background: root.portrait && root.has-notifications ? transparent : Palette.surface;
         border-radius: 8px;
         clip: true;
 
         ScrollView {
-            VerticalLayout {
+            horizontal-scrollbar-policy: always-off;
+            mouse-drag-pan-enabled: true;
+            detail-list := VerticalLayout {
+                width: root.list-width;
                 padding: root.has-notifications ? 0px : 8px;
                 spacing: root.has-notifications ? 8px : 6px;
                 alignment: root.has-notifications ? start : stretch;
@@ -572,14 +576,13 @@ export component Dashboard inherits Rectangle {
                         clicked => { root.action(job.action, job.argument); }
                     }
                 }
-
             }
         }
     }
 
     if root.show-stats: DashboardStatsCard {
         x: root.width - self.width - 6px;
-        y: root.height - self.height - 6px;
+        y: root.portrait ? shortcuts.y - self.height - 8px : 6px;
         width: root.show-queue ? root.stats-width : root.details-width;
         height: root.details-height;
         stats: root.stats;

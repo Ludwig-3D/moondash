@@ -30,9 +30,10 @@ fi
 
 status_msg "Installing labwc autostart and config"
 
-mkdir -p "$HOME/.config/labwc"
+labwc_config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/labwc"
+mkdir -p "$labwc_config_dir"
 
-cat > "$HOME/.config/labwc/autostart" <<EOF
+cat > "$labwc_config_dir/autostart" <<EOF
 #!/bin/sh
 swayidle -w \
   timeout 2 'wtype -M alt -M logo -k h -m logo -m alt' &
@@ -42,9 +43,9 @@ exec sh -c 'sleep 0.25; wtype -M alt -M logo -k h -m logo -m alt' &
 exec /usr/bin/moondash --fullscreen --app-config "$MCCONFIGFILE"
 EOF
 
-chmod +x "$HOME/.config/labwc/autostart"
+chmod +x "$labwc_config_dir/autostart"
 
-cat > "$HOME/.config/labwc/rc.xml" <<'EOF'
+cat > "$labwc_config_dir/rc.xml" <<'EOF'
 <?xml version="1.0"?>
 <openbox_config>
 	<keyboard>
@@ -53,6 +54,8 @@ cat > "$HOME/.config/labwc/rc.xml" <<'EOF'
       <action name="WarpCursor" x="-1" y="-1" />
 		</keybind>
 	</keyboard>
+	<!-- Moondash touch rotation begin -->
+	<!-- Moondash touch rotation end -->
 </openbox_config>
 EOF
 

@@ -28,13 +28,18 @@ English and German interface strings live in `src/locales/en.json` and
 ### Portrait displays
 
 Moondash switches to portrait layout whenever the window is taller than it is
-wide. Navigation and dashboard shortcuts sit at the bottom, with notifications
-stacked above the shortcuts. The automatic file grid swaps rows and
+wide. The dashboard puts notifications at the top and shortcuts immediately
+below them. Navigation stays at the bottom. The automatic file grid swaps rows and
 columns on rotation. Explicit grid settings stay as configured.
 
 On a Wayland kiosk with output management support, choose **Settings → Settings
 → Display orientation** and select **90°** or **270°** to turn the display.
-This rotates all enabled outputs. If the desktop already handles rotation,
+This rotates all enabled outputs. On a Moondash-managed Labwc kiosk, the same
+setting also updates the touchscreen calibration and reloads Labwc. This works
+with the stock kiosk configuration from older installs and configurations with
+the Moondash touch rotation markers in Labwc's `rc.xml`. For a custom Labwc
+configuration that already calibrates touch, update its `calibrationMatrix`
+along with the output orientation. If the desktop already handles rotation,
 leave Moondash's orientation at **0°**.
 
 ### Rendering

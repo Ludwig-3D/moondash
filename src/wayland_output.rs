@@ -1,5 +1,6 @@
-//! Turns the compositor's outputs through wlr-output-management, so the whole
-//! screen (and with it touch input) follows the configured display orientation.
+//! Applies Wayland output rotation and updates calibration on managed Labwc kiosks.
+
+mod labwc;
 
 use wayland_client::{
     Connection, Dispatch, QueueHandle, WEnum, event_created_child,
@@ -60,6 +61,10 @@ impl State {
 /// turned that way are left alone, and nothing is sent if all of them are.
 pub fn set_rotation(degrees: u16) -> Result<(), String> {
     let wanted = transform(degrees);
+    labwc::with_touch_rotation(wanted, || set_output_transform(wanted, degrees))
+}
+
+fn set_output_transform(wanted: Transform, degrees: u16) -> Result<(), String> {
     let conn = Connection::connect_to_env()
         .map_err(|error| format!("failed to connect to Wayland: {error}"))?;
     let (globals, mut queue) = registry_queue_init::<State>(&conn)

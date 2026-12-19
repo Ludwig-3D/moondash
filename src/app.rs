@@ -161,6 +161,7 @@ struct State {
     jog_step: f64,
     /// Display rotation last handed to the compositor; `None` until the first config load.
     applied_rotation: Option<u16>,
+    rotation_in_flight: bool,
     config_checked: Instant,
     refresh_at: Instant,
     webcams: Vec<webcam::Camera>,
@@ -279,6 +280,7 @@ pub fn start(
         metadata: Value::Null,
         jog_step: 10.,
         applied_rotation: None,
+        rotation_in_flight: false,
         config_checked: Instant::now(),
         refresh_at: Instant::now(),
         webcams: Vec::new(),
@@ -5373,11 +5375,17 @@ impl State {
     /// Hands the configured orientation to the compositor when it changed. Upright is
     /// not forced at startup, so a desktop session keeps its own output setup.
     fn apply_rotation(&mut self) {
+        // Keep output changes and Labwc calibration reloads in the same order.
+        // The reply picks up any newer setting saved while the worker was busy.
+        if self.rotation_in_flight {
+            return;
+        }
         let degrees = wayland_output::rotation_setting(&self.config["system"]["rotation"]);
         let previous = self.applied_rotation.replace(degrees);
         if previous == Some(degrees) || (previous.is_none() && degrees == 0) {
             return;
         }
+        self.rotation_in_flight = true;
         let tx = self.background.clone();
         std::thread::spawn(move || {
             let result = wayland_output::set_rotation(degrees).map(|()| Value::Null);
@@ -5407,9 +5415,11 @@ impl State {
             return;
         }
         if tag == "display-rotation" {
+            self.rotation_in_flight = false;
             if let Err(error) = reply {
                 ui.set_message(error.into());
             }
+            self.apply_rotation();
             return;
         }
 
@@ -6853,15 +6863,15 @@ mod tests {
             let actions = actions.clone();
             move |action, _| actions.borrow_mut().push(action.to_string())
         });
-        // The heater shortcut stays in place when the notification is dismissed.
-        tap(60.0, 700.0);
+        // The notification is the first touch target on the dashboard.
+        tap(449.0, 32.0);
         ui.set_message("".into());
-        tap(60.0, 700.0);
-        tap(55.0, 625.0);
+        tap(60.0, 38.0);
+        tap(55.0, 699.0);
         tap(430.0, 770.0);
         assert_eq!(
             &*actions.borrow(),
-            &["heater", "heater", "pause", "emergency"]
+            &["dismiss", "heater", "pause", "emergency"]
         );
     }
 

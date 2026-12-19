@@ -244,6 +244,8 @@
   "moonraker_not_running": "Moonraker unter {address} läuft noch nicht. Neuer Versuch…",
   "moonraker_request_queue_is_busy": "Die Moonraker-Warteschlange ist ausgelastet",
   "move": "Verschieben",
+  "motion_jog": "Achsen bewegen",
+  "motion_temperatures_and_fans": "Temperatur und Lüfter",
   "move_file": "Datei verschieben",
   "network": "Netzwerk",
   "network_none": "Keine",

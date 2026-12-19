@@ -38,16 +38,82 @@ component FilamentSensorButton inherits Tile {
 }
 
 component Move inherits Tile {
-    in property <bool> compact;
-    width: compact ? 55px : 72px;
-    height: compact ? 55px : 72px;
+    in property <length> size;
+    in property <bool> accent-surface;
+    width: size;
+    height: size;
     icon-size: 24px;
     stacked: true;
-    fill: Palette.surface;
+    fill: root.accent-surface ? Palette.raised : Palette.surface;
+}
+
+component MotionReading inherits HorizontalLayout {
+    in property <Row> control;
+    spacing: 5px;
+    if root.control.active: SpinningFan { ink: root.control.tone; width: 17px; height: 17px; }
+    if !root.control.active: Mdi { text: root.control.icon; color: root.control.tone; font-size: 17px; width: 17px; }
+    Label { text: root.control.detail; font-weight: 600; }
+}
+
+component MotionSectionLabel inherits Label {
+    height: 36px;
+    horizontal-alignment: center;
+    font-weight: 650;
+    base-font-size: 13px;
+    color: Palette.muted;
+}
+
+component JogSteps inherits Rectangle {
+    in property <bool> compact;
+    in property <bool> enabled;
+    in property <float> step;
+    callback action(string, string);
+    height: 42px;
+    border-radius: 5px;
+    background: Palette.raised;
+    clip: true;
+
+    HorizontalLayout {
+        spacing: 1px;
+        for item in ["0.1", "1", "10", "25"]: Tile {
+            min-width: root.compact ? 36px : 56px;
+            active: root.step == item.to-float();
+            label: item;
+            fill: self.active ? Palette.accent : Palette.raised;
+            enabled: root.enabled;
+            border-radius: 0px;
+            clicked => { root.action("set-step", item); }
+        }
+        Tile {
+            icon: Icons.engine-off;
+            border-radius: 0px;
+            enabled: root.enabled;
+            clicked => { root.action("disable-motors", ""); }
+        }
+    }
+}
+
+component LevelingButtons inherits HorizontalLayout {
+    in property <bool> enabled;
+    in property <bool> has-tilt;
+    in property <bool> has-qgl;
+    callback action(string);
+    min-height: 36px;
+    spacing: 6px;
+
+    if root.has-tilt: Tile {
+        label: I18n.text("z_tilt"); enabled: root.enabled;
+        clicked => { root.action("z-tilt"); }
+    }
+    if root.has-qgl: Tile {
+        label: "QGL"; enabled: root.enabled;
+        clicked => { root.action("qgl"); }
+    }
 }
 
 export component MotionPanel inherits Rectangle {
 
+    in property <bool> portrait;
     in property <bool> enabled;
     in property <bool> sensors-enabled;
     in property <bool> x-homed;
@@ -59,38 +125,52 @@ export component MotionPanel inherits Rectangle {
     in property <[Row]> controls;
     in property <[FilamentSensor]> sensors;
     callback action(string, string);
-    // Portrait: jog controls on top, sensors and filament side by side below.
-    private property <bool> portrait: root.height > root.width;
-    private property <bool> compact: root.portrait ? root.width < 360px : root.width < 650px || root.height < 330px;
-    private property <length> gap: 14px;
+    private property <bool> compact: root.portrait ? root.width < 380px || root.height < 500px : root.width < 650px || root.height < 330px;
+    private property <length> gap: root.portrait ? 10px : 14px;
     private property <length> side-width: root.portrait ? (root.width - root.gap) / 2 : root.compact ? 82px : 112px;
-    private property <length> jog-height: root.portrait ? min(jog.preferred-height + 24px, root.height * 0.6) : root.height;
-    private property <length> lists-y: root.portrait ? root.jog-height + root.gap : 0px;
+    private property <length> jog-spacing: root.compact ? 5px : 10px;
+    private property <length> jog-key: root.portrait ? (root.compact ? 50px : 64px) : root.compact ? 55px : 72px;
+    private property <bool> show-leveling: root.has-tilt || root.has-qgl;
+    private property <length> jog-height: root.portrait
+        ? 3 * root.jog-key + 2 * root.jog-spacing + 104px + (root.show-leveling ? 50px : 0px)
+        : root.height;
+    private property <length> lists-height: root.portrait ? max(0px, root.height - root.jog-height - root.gap) : root.height;
 
     Rectangle {
         x: 0px; y: 0px; width: root.width; height: root.height;
 
         Rectangle {
             x: 0px;
-            y: root.lists-y;
+            y: 0px;
             width: root.side-width;
-            height: root.height - root.lists-y;
-            background: Palette.raised; border-radius: 6px;
+            height: root.lists-height;
+            background: root.portrait ? Palette.surface : Palette.raised; border-radius: 6px;
             ScrollView {
+                horizontal-scrollbar-policy: always-off;
+                mouse-drag-pan-enabled: root.portrait;
                 VerticalLayout {
+                    alignment: start;
+                    if root.portrait: MotionSectionLabel { text: I18n.text("motion_temperatures_and_fans"); }
                     for control in root.controls: VerticalLayout {
                         Rectangle {
-                            height: 55px;
-                            VerticalLayout {
+                            height: root.portrait ? (root.compact ? 40px : 44px) : 55px;
+                            if !root.portrait: VerticalLayout {
                                 padding: 8px;
                                 spacing: 5px;
                                 Label { text: control.title; base-font-size: 12px; color: Palette.muted; }
-                                HorizontalLayout {
-                                    spacing: 6px;
-                                    if control.active: SpinningFan { ink: control.tone; width: 17px; height: 17px; }
-                                    if !control.active: Mdi { text: control.icon; color: control.tone; font-size: 17px; width: 17px; }
-                                    Label { text: control.detail; font-weight: 600; horizontal-stretch: 1; }
+                                MotionReading { control: control; }
+                            }
+                            if root.portrait: HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 6px;
+                                Label {
+                                    horizontal-stretch: 1;
+                                    text: control.title;
+                                    base-font-size: 12px;
+                                    color: Palette.muted;
                                 }
+                                MotionReading { control: control; horizontal-stretch: 0; cross-axis-self-alignment: center; }
                             }
                             TouchArea {
                                 enabled: control.action != "";
@@ -104,13 +184,40 @@ export component MotionPanel inherits Rectangle {
             }
         }
 
-        jog := HorizontalLayout {
+        if root.portrait: Rectangle {
+            x: 0px; y: root.height - root.jog-height;
+            width: root.width; height: root.jog-height;
+            border-radius: 10px;
+            background: Palette.surface;
+
+            MotionSectionLabel { x: 4px; y: 2px; width: parent.width - 8px; text: I18n.text("motion_jog"); }
+
+            VerticalLayout {
+                x: 12px;
+                y: parent.height - self.height - 12px;
+                width: parent.width - 24px;
+                height: self.preferred-height;
+                spacing: 6px;
+                JogSteps {
+                    compact: root.compact; enabled: root.enabled; step: root.step;
+                    action(name, argument) => { root.action(name, argument); }
+                }
+                if root.show-leveling: LevelingButtons {
+                    height: 44px;
+                    enabled: root.enabled && root.x-homed && root.y-homed;
+                    has-tilt: root.has-tilt; has-qgl: root.has-qgl;
+                    action(name) => { root.action(name, ""); }
+                }
+            }
+        }
+
+        HorizontalLayout {
             x: root.portrait ? 0px : root.side-width + root.gap;
-            y: 0px;
+            y: root.portrait ? root.height - root.jog-height + 38px : 0px;
             width: root.portrait ? root.width : root.width - 2 * (root.side-width + root.gap);
-            height: root.jog-height;
+            height: root.portrait ? 3 * root.jog-key + 2 * root.jog-spacing : root.jog-height;
             alignment: center;
-            spacing: root.compact ? 10px : 20px;
+            spacing: root.portrait ? 24px : root.compact ? 10px : 20px;
 
             VerticalLayout {
                 alignment: center;
@@ -119,87 +226,67 @@ export component MotionPanel inherits Rectangle {
                 HorizontalLayout {
                     alignment: center;
                     GridLayout {
-                        spacing: root.compact ? 5px : 10px;
-                        Move { row: 0; col: 1; compact: root.compact; icon: Icons.chevron-up; enabled: root.enabled && root.y-homed; clicked => { root.action("jog-plus", "Y"); } }
-                        Move { row: 1; col: 0; compact: root.compact; icon: Icons.chevron-left; enabled: root.enabled && root.x-homed; clicked => { root.action("jog-minus", "X"); } }
-                        Move { row: 1; col: 1; compact: root.compact; icon: Icons.home; label: "XY"; enabled: root.enabled; clicked => { root.action("home", "X Y"); } }
-                        Move { row: 1; col: 2; compact: root.compact; icon: Icons.chevron-right; enabled: root.enabled && root.x-homed; clicked => { root.action("jog-plus", "X"); } }
-                        Move { row: 2; col: 1; compact: root.compact; icon: Icons.chevron-down; enabled: root.enabled && root.y-homed; clicked => { root.action("jog-minus", "Y"); } }
+                        spacing: root.jog-spacing;
+                        Move { row: 0; col: 1; size: root.jog-key; accent-surface: root.portrait; icon: Icons.chevron-up; enabled: root.enabled && root.y-homed; clicked => { root.action("jog-plus", "Y"); } }
+                        Move { row: 1; col: 0; size: root.jog-key; accent-surface: root.portrait; icon: Icons.chevron-left; enabled: root.enabled && root.x-homed; clicked => { root.action("jog-minus", "X"); } }
+                        Move { row: 1; col: 1; size: root.jog-key; accent-surface: root.portrait; icon: Icons.home; label: "XY"; enabled: root.enabled; clicked => { root.action("home", "X Y"); } }
+                        Move { row: 1; col: 2; size: root.jog-key; accent-surface: root.portrait; icon: Icons.chevron-right; enabled: root.enabled && root.x-homed; clicked => { root.action("jog-plus", "X"); } }
+                        Move { row: 2; col: 1; size: root.jog-key; accent-surface: root.portrait; icon: Icons.chevron-down; enabled: root.enabled && root.y-homed; clicked => { root.action("jog-minus", "Y"); } }
                     }
                 }
 
-                Rectangle {
-                    border-radius: 5px;
-                    background: Palette.surface;
-                    clip: true;
-                    HorizontalLayout {
-                        spacing: 1px;
-                        for item in ["0.1", "1", "10", "25"]: Tile {
-                            min-width: root.compact ? 36px : 56px;
-                            active: root.step == item.to-float();
-                            label: item;
-                            fill: self.active ? Palette.accent : Palette.surface;
-                            enabled: root.enabled;
-                            border-radius: 0px;
-                            clicked => { root.action("set-step", item); }
-                        }
-                        Tile {
-                            icon: Icons.engine-off; border-radius: 0px; fill: Palette.surface;
-                            enabled: root.enabled; clicked => { root.action("disable-motors", ""); }
-                        }
-                    }
+                if !root.portrait: JogSteps {
+                    compact: root.compact; enabled: root.enabled; step: root.step;
+                    action(name, argument) => { root.action(name, argument); }
                 }
             }
 
             VerticalLayout {
                 alignment: center;
-                spacing: root.compact ? 5px : 10px;
-                Move { compact: root.compact; icon: Icons.chevron-up; enabled: root.enabled && root.z-homed; clicked => { root.action("jog-plus", "Z"); } }
-                Move { compact: root.compact; icon: Icons.home; label: "Z"; enabled: root.enabled; clicked => { root.action("home", "Z"); } }
-                Move { compact: root.compact; icon: Icons.chevron-down; enabled: root.enabled && root.z-homed; clicked => { root.action("jog-minus", "Z"); } }
-                HorizontalLayout {
-                    min-height: 36px;
-                    spacing: 5px;
-                    if root.has-tilt: Tile {
-                        label: I18n.text("z_tilt"); enabled: root.enabled && root.x-homed && root.y-homed;
-                        clicked => { root.action("z-tilt", ""); }
-                    }
-                    if root.has-qgl: Tile {
-                        label: "QGL"; enabled: root.enabled && root.x-homed && root.y-homed;
-                        clicked => { root.action("qgl", ""); }
-                    }
+                spacing: root.jog-spacing;
+                Move { size: root.jog-key; accent-surface: root.portrait; icon: Icons.chevron-up; enabled: root.enabled && root.z-homed; clicked => { root.action("jog-plus", "Z"); } }
+                Move { size: root.jog-key; accent-surface: root.portrait; icon: Icons.home; label: "Z"; enabled: root.enabled; clicked => { root.action("home", "Z"); } }
+                Move { size: root.jog-key; accent-surface: root.portrait; icon: Icons.chevron-down; enabled: root.enabled && root.z-homed; clicked => { root.action("jog-minus", "Z"); } }
+                if !root.portrait: LevelingButtons {
+                    enabled: root.enabled && root.x-homed && root.y-homed;
+                    has-tilt: root.has-tilt; has-qgl: root.has-qgl;
+                    action(name) => { root.action(name, ""); }
                 }
             }
         }
 
         Rectangle {
             x: root.width - root.side-width;
-            y: root.lists-y;
+            y: 0px;
             width: root.side-width;
-            height: root.height - root.lists-y;
-            background: Palette.raised;
+            height: root.lists-height;
+            background: root.portrait ? Palette.surface : Palette.raised;
             border-radius: 6px;
             clip: true;
 
             ScrollView {
+                horizontal-scrollbar-policy: always-off;
+                mouse-drag-pan-enabled: root.portrait;
                 VerticalLayout {
                     alignment: start;
+                    if root.portrait: MotionSectionLabel { text: I18n.text("filament"); }
                     Tile {
                         label: I18n.text("load");
-                        height: 56px; border-radius: 0px; fill: transparent;
+                        height: root.portrait ? 46px : 56px; border-radius: 0px; fill: transparent;
                         enabled: root.enabled;
                         clicked => { root.action("load-filament", ""); }
                     }
                     Rectangle { height: 1px; background: Palette.divider; }
                     Tile {
                         label: I18n.text("unload");
-                        height: 56px; border-radius: 0px; fill: transparent;
+                        height: root.portrait ? 46px : 56px; border-radius: 0px; fill: transparent;
                         enabled: root.enabled;
                         clicked => { root.action("unload-filament", ""); }
                     }
                     Rectangle { height: 1px; background: Palette.divider; }
                     for sensor in root.sensors: VerticalLayout {
                         FilamentSensorButton {
+                            height: root.portrait ? 46px : 56px;
                             sensor: sensor;
                             enabled: root.sensors-enabled;
                             clicked => { root.action("toggle-filament-sensor", sensor.key); }

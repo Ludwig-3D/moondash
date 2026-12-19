@@ -336,43 +336,44 @@ export component ResourcesPanel inherits Rectangle {
         width: root.width;
         height: root.height;
         spacing: 12px;
-        if root.compact: VerticalLayout {
+        // Scroll the whole stack so long history and MCU cards share the same viewport.
+        if root.compact: compact-scroll := ScrollView {
             vertical-stretch: 1;
-            spacing: 12px;
-            alignment: start;
-            HostResourcesCard {
-                vertical-stretch: 0;
-                metrics: root.metrics;
-                chart: root.host-chart;
-                system-description: root.system-description;
-            }
-            HistoryResourcesCard {
-                vertical-stretch: 0;
-                statuses: root.history-statuses;
-                chart: root.history-chart;
-                print-count: root.print-count;
-                total-time: root.total-time;
-                longest-time: root.longest-time;
-                average-time: root.average-time;
-                filament: root.filament;
-                unavailable: root.history-unavailable;
-                loading: root.history-loading;
-                has-data: root.history-has-data;
-                empty: root.history-empty;
-                stale: root.history-stale;
-                coverage: root.history-coverage;
-                details: root.history-details;
-                view-changed(details) => { root.history-view-changed(details); }
-                refresh-requested => { root.history-refresh-requested(); }
-            }
-            ScrollView {
-                vertical-stretch: 1;
-                VerticalLayout {
-                    width: parent.width;
-                    spacing: 12px;
-                    if !root.has-mcus: Label { text: I18n.text("no_mcus"); color: Palette.muted; }
-                    for mcu in root.mcus: McuResourcesCard { mcu: mcu; }
+            horizontal-scrollbar-policy: always-off;
+            mouse-drag-pan-enabled: true;
+
+            VerticalLayout {
+                width: compact-scroll.visible-width;
+                padding-right: 8px;
+                spacing: 12px;
+                alignment: start;
+                HostResourcesCard {
+                    vertical-stretch: 0;
+                    metrics: root.metrics;
+                    chart: root.host-chart;
+                    system-description: root.system-description;
                 }
+                HistoryResourcesCard {
+                    vertical-stretch: 0;
+                    statuses: root.history-statuses;
+                    chart: root.history-chart;
+                    print-count: root.print-count;
+                    total-time: root.total-time;
+                    longest-time: root.longest-time;
+                    average-time: root.average-time;
+                    filament: root.filament;
+                    unavailable: root.history-unavailable;
+                    loading: root.history-loading;
+                    has-data: root.history-has-data;
+                    empty: root.history-empty;
+                    stale: root.history-stale;
+                    coverage: root.history-coverage;
+                    details: root.history-details;
+                    view-changed(details) => { root.history-view-changed(details); }
+                    refresh-requested => { root.history-refresh-requested(); }
+                }
+                if !root.has-mcus: Label { text: I18n.text("no_mcus"); color: Palette.muted; }
+                for mcu in root.mcus: McuResourcesCard { mcu: mcu; }
             }
         }
         if !root.compact: HorizontalLayout {

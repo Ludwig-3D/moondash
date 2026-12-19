@@ -7,7 +7,7 @@ import "fonts/NotoSans-Bold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
 import { LineEdit, TextEdit, ScrollView } from "std-widgets.slint";
 import { Icons } from "icons.slint";
-import { Palette, Row, Label, Mdi, Tile, TabBar, TabItem, RailButton, Typography } from "widgets.slint";
+import { Palette, Row, Label, Mdi, Tile, TabBar, TabSelect, TabItem, RailButton, Typography } from "widgets.slint";
 import { FadeIn, Motion, SnapshotFade, Wipe } from "motion.slint";
 import { LockScreen, PinDialog } from "lock-screen.slint";
 import { DashboardStats, StatsAxis, StatsUsage } from "dashboard-stats.slint";
@@ -488,11 +488,17 @@ export component Moondash inherits Window {
                 padding-bottom: 8px;
                 spacing: 8px;
 
-                if root.page == "tune" || root.page == "settings": TabBar {
+                if root.page == "tune" || (root.page == "settings" && !root.portrait): TabBar {
                     tabs: root.page-tabs;
                     active: root.tab;
                     stretch: root.page == "settings" || root.portrait;
-                    wrap-tabs: root.portrait && root.width < 700px && root.page-tabs.length > 3;
+                    select(key) => { root.navigate(root.page, key); }
+                }
+
+                if root.page == "settings" && root.portrait: TabSelect {
+                    tabs: root.page-tabs;
+                    active: root.tab;
+                    caption: I18n.text("settings");
                     select(key) => { root.navigate(root.page, key); }
                 }
 
@@ -519,6 +525,7 @@ export component Moondash inherits Window {
                         width: parent.width;
                         height: parent.height;
 
+                        portrait: root.portrait;
                         enabled: root.ready && !root.printing && !root.paused && !root.motion-busy;
                         sensors-enabled: root.ready && !root.motion-busy;
                         x-homed: root.x-homed;

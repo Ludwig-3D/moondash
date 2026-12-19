@@ -1,3 +1,4 @@
+import { Icons } from "icons.slint";
 import { I18n } from "i18n.slint";
 import { Motion } from "motion.slint";
 
@@ -216,7 +217,6 @@ export component TabBar inherits Rectangle {
     in property <string> active;
     in property <bool> stretch;
     in property <length> tab-padding: 16px;
-    in property <bool> wrap-tabs;
     callback select(string);
 
     private property <length> pill-x;
@@ -229,20 +229,7 @@ export component TabBar inherits Rectangle {
         triggered => { root.placed = true; }
     }
 
-    height: root.wrap-tabs ? 88px : 40px;
-
-    if root.wrap-tabs: FlexboxLayout {
-        spacing: 4px;
-        for tab in root.tabs: TabButton {
-            width: (root.width + 4px) / ceil(root.tabs.length / 2) - 4px;
-            height: 42px;
-            label: tab.text-key != "" ? I18n.text(tab.text-key) : tab.label;
-            active: tab.key == root.active;
-            background: self.active ? Palette.accent.transparentize(84%) : transparent;
-            border-radius: 6px;
-            clicked => { root.select(tab.key); }
-        }
-    }
+    height: 40px;
 
     // Tabs that don't fit (narrow or portrait screens) scroll sideways instead of
     // being cut off, and the active one is scrolled into view.
@@ -261,7 +248,6 @@ export component TabBar inherits Rectangle {
     changed tabs-width => { root.reveal(); }
 
     flick := Flickable {
-        visible: !root.wrap-tabs;
         content-width: root.overflow ? root.tabs-width : root.width;
         content-height: root.height;
         interactive: root.overflow;
@@ -292,6 +278,137 @@ export component TabBar inherits Rectangle {
                 changed active => { if self.active { root.pill-x = self.x; root.pill-width = self.width; } }
                 changed x => { if self.active { root.pill-x = self.x; } }
                 changed width => { if self.active { root.pill-width = self.width; } }
+            }
+        }
+    }
+}
+
+export component TabSelect inherits Rectangle {
+    in property <[TabItem]> tabs;
+    in property <string> active;
+    in property <string> caption;
+    callback select(string);
+    private property <int> focused-index;
+    private property <bool> menu-focused;
+
+    height: 50px;
+    accessible-role: combobox;
+    accessible-label: root.caption;
+    accessible-expandable: true;
+    accessible-expanded: root.menu-focused;
+    accessible-value: selection.text;
+    accessible-action-expand => { root.open(); }
+    accessible-action-default => { root.open(); }
+
+    function open() {
+        root.focused-index = -1;
+        menu.show();
+    }
+
+    function choose(index: int) {
+        menu.close();
+        opener.focus();
+        root.select(root.tabs[index].key);
+    }
+
+    changed width => { menu.close(); }
+
+    opener := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " || event.text == Key.DownArrow {
+                root.open();
+                return accept;
+            }
+            return reject;
+        }
+
+        Tile {
+            fill: Palette.surface;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: opener.has-focus ? Palette.accent : Palette.divider;
+            clicked => { root.open(); }
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 12px;
+                spacing: 10px;
+                selection := Label {
+                    horizontal-stretch: 1;
+                    text: selected-option.text;
+                    font-weight: 650;
+                }
+                Mdi { text: Icons.chevron-down; width: 24px; color: Palette.muted; }
+            }
+        }
+    }
+
+    // Only the active option contributes text to the closed menu.
+    selected-option := Rectangle {
+        private property <string> text;
+        visible: false;
+        for tab in root.tabs: Rectangle {
+            private property <bool> selected: tab.key == root.active;
+            private property <string> text: tab.text-key != "" ? I18n.text(tab.text-key) : tab.label;
+            init => { if self.selected { selected-option.text = self.text; } }
+            changed selected => { if self.selected { selected-option.text = self.text; } }
+            changed text => { if self.selected { selected-option.text = self.text; } }
+        }
+    }
+
+    menu := PopupWindow {
+        x: 0px;
+        y: root.height + 4px;
+        width: root.width;
+        height: 12px + 46px * root.tabs.length;
+        close-policy: close-on-click-outside;
+        forward-focus: options;
+
+        options := FocusScope {
+            focus-changed-event => { root.menu-focused = self.has-focus; }
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    menu.close();
+                    opener.focus();
+                } else if event.text == Key.DownArrow {
+                    root.focused-index = min(root.tabs.length - 1, root.focused-index + 1);
+                } else if event.text == Key.UpArrow {
+                    root.focused-index = max(0, root.focused-index - 1);
+                } else if (event.text == Key.Return || event.text == " ") && root.focused-index >= 0 {
+                    root.choose(root.focused-index);
+                } else {
+                    return reject;
+                }
+                return accept;
+            }
+
+            Rectangle {
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Palette.divider;
+                background: Palette.raised;
+
+                VerticalLayout {
+                    padding: 6px;
+                    for tab[index] in root.tabs: Tile {
+                        private property <string> caption: tab.text-key != "" ? I18n.text(tab.text-key) : tab.label;
+                        height: 46px;
+                        fill: tab.key == root.active || index == root.focused-index ? Palette.accent.transparentize(84%) : transparent;
+                        ink: tab.key == root.active ? Palette.accent : Palette.ink;
+                        accessible-role: button;
+                        accessible-label: self.caption;
+                        accessible-action-default => { root.choose(index); }
+                        clicked => { root.choose(index); }
+
+                        Label {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            text: parent.caption;
+                            color: parent.ink;
+                            font-weight: tab.key == root.active ? 650 : 400;
+                        }
+                    }
+                }
             }
         }
     }

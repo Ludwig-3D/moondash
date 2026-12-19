@@ -244,6 +244,8 @@
   "moonraker_not_running": "Moonraker at {address} isn't running yet. Retrying…",
   "moonraker_request_queue_is_busy": "Moonraker request queue is busy",
   "move": "Move",
+  "motion_jog": "Move axes",
+  "motion_temperatures_and_fans": "Temperatures and fans",
   "move_file": "Move file",
   "network": "Network",
   "network_none": "None",

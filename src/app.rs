@@ -6845,7 +6845,8 @@ mod tests {
 
         tap(335.0, 770.0);
         assert_eq!(ui.get_page(), "settings");
-        tap(400.0, 75.0);
+        tap(400.0, 30.0);
+        tap(400.0, 320.0);
         assert_eq!(ui.get_tab(), "updates");
         window.set_size(LogicalSize::new(800.0, 480.0));
         assert_eq!(ui.get_tab(), "updates");
@@ -6873,6 +6874,15 @@ mod tests {
             &*actions.borrow(),
             &["dismiss", "heater", "pause", "emergency"]
         );
+
+        tap(145.0, 770.0);
+        assert_eq!(ui.get_page(), "tune");
+        ui.set_printing(false);
+        ui.set_ready(true);
+        ui.set_has_tilt(true);
+        ui.set_has_qgl(true);
+        tap(196.0, 512.0);
+        assert_eq!(actions.borrow().last().map(String::as_str), Some("home"));
     }
 
     #[test]

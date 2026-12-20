@@ -93,7 +93,8 @@ export component SkipObjectDialog inherits Rectangle {
             spacing: 12px;
 
             Rectangle {
-                horizontal-stretch: 1.15;
+                width: (card.width - 36px) * 0.56;
+                horizontal-stretch: 0;
                 background: Palette.background.transparentize(60%);
                 border-radius: 5px;
                 clip: true;
@@ -114,6 +115,7 @@ export component SkipObjectDialog inherits Rectangle {
 
             VerticalLayout {
                 horizontal-stretch: 1;
+                min-width: 0px;
                 spacing: 10px;
 
                 Label {
@@ -158,17 +160,18 @@ export component SkipObjectDialog inherits Rectangle {
 
                 HorizontalLayout {
                     alignment: end;
-                    spacing: 12px;
+                    spacing: 8px;
                     height: 36px;
                     Tile {
-                        width: I18n.german ? 120px : 90px;
+                        width: I18n.german ? 99px : 78px; height: 36px;
+                        fill: transparent;
                         label: I18n.text("close");
                         clicked => { root.close(); }
                     }
                     Tile {
-                        width: I18n.german ? 150px : 90px;
-                        fill: Palette.error;
-                        ink: #ffffff;
+                        width: I18n.german ? 130px : 78px; height: 36px;
+                        fill: Palette.error.transparentize(86%);
+                        ink: Palette.error;
                         enabled: root.can-skip;
                         label: I18n.text("skip");
                         clicked => { root.skip(root.objects[root.selected].name); }

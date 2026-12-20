@@ -15,8 +15,8 @@ use crate::{
     logging::Change,
     mesh_view,
     moonraker::{self, Call, Event},
-    network, renderer, resources, shortcuts, theme, tools, updates, version, wayland_output,
-    wayland_power, webcam,
+    network, renderer, resources, shortcuts, skip_objects, theme, tools, updates, version,
+    wayland_output, wayland_power, webcam,
 };
 use serde_json::{Map, Value, json};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -757,6 +757,7 @@ impl State {
         ui.set_page_direction(page_direction);
         ui.set_tab_direction(tab_direction);
         ui.set_tool_direction(0);
+        self.close_skip_dialog(ui);
         self.page = page.into();
         self.tab = tab.into();
         ui.set_page(page.into());
@@ -1124,6 +1125,24 @@ impl State {
             }
             .into(),
         );
+    }
+
+    fn update_skip_objects(&self, ui: &Moondash) {
+        let objects =
+            skip_objects::layout(self.object("exclude_object"), self.object("configfile"));
+        let preferred = [skip_objects::CURRENT, skip_objects::SELECTABLE]
+            .iter()
+            .find_map(|state| objects.iter().position(|object| object.state == *state))
+            .map_or(0, |index| index as i32);
+        ui.set_skip_preferred(if objects.is_empty() { -1 } else { preferred });
+        ui.set_skip_objects(ModelRc::new(VecModel::from(objects)));
+    }
+
+    fn close_skip_dialog(&self, ui: &Moondash) {
+        if ui.get_skip_dialog_open() {
+            fade_dialog_out(ui);
+            ui.set_skip_dialog_open(false);
+        }
     }
 
     fn close_mesh_view(&mut self, ui: &Moondash) {
@@ -1597,6 +1616,9 @@ impl State {
         ));
         ui.set_finished(matches!(state, "complete" | "cancelled"));
         ui.set_can_skip(!array(&self.object("exclude_object")["objects"]).is_empty());
+        if ui.get_skip_dialog_open() {
+            self.update_skip_objects(ui);
+        }
         let has_afc = self.status.contains_key("AFC");
         if ui.get_has_afc() != has_afc {
             ui.set_has_afc(has_afc);
@@ -4377,7 +4399,11 @@ impl State {
                     self.action(ui, "file", &path);
                 }
             }
-            "show-objects" => self.navigate(ui, "tune", "objects"),
+            "show-objects" => {
+                self.update_skip_objects(ui);
+                ui.set_skip_dialog_open(true);
+            }
+            "skip-close" => self.close_skip_dialog(ui),
             "show-queue" => self.navigate(ui, "tune", "queue"),
             "show-afc" => self.navigate(ui, "tune", "afc"),
             "file-sort" => {

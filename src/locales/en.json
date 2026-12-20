@@ -447,5 +447,9 @@
   "dev_network_hint": "Fakes the connection shown by the network button in the shortcut bar. The real network is not changed.",
   "dev_network_real": "Real",
   "dev_network_unavailable": "Unknown",
-  "network_offline": "Offline"
+  "network_offline": "Offline",
+  "no_skippable_objects": "No skippable objects found.",
+  "currently_printing": "Currently printing",
+  "already_skipped": "Already skipped",
+  "selectable_object": "Selectable object"
 }

@@ -447,5 +447,9 @@
   "dev_network_hint": "Täuscht die Verbindung vor, die der Netzwerk-Button in der Schnellleiste anzeigt. Das echte Netzwerk wird nicht verändert.",
   "dev_network_real": "Echt",
   "dev_network_unavailable": "Unbekannt",
-  "network_offline": "Offline"
+  "network_offline": "Offline",
+  "no_skippable_objects": "Keine überspringbaren Objekte gefunden.",
+  "currently_printing": "Wird gerade gedruckt",
+  "already_skipped": "Bereits übersprungen",
+  "selectable_object": "Auswählbares Objekt"
 }

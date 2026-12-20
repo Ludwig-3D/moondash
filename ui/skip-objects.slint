@@ -1,0 +1,180 @@
+import { I18n } from "i18n.slint";
+import { Label, Palette, Tile } from "widgets.slint";
+
+// One printable object of the running job. Geometry is in a 1000×1000 canvas unit space
+// (bed Y axis already flipped); `state` is 0 selectable, 1 currently printing, 2 skipped.
+export struct SkipObject {
+    name: string,
+    state: int,
+    commands: string,
+    has-polygon: bool,
+    has-marker: bool,
+    x: float,
+    y: float,
+    width: float,
+    height: float,
+}
+
+component ObjectShape inherits Rectangle {
+    in property <SkipObject> object;
+    in property <bool> selected;
+    in property <length> canvas;
+    callback picked;
+
+    private property <float> unit: root.canvas / 1000px;
+    private property <color> tone: root.object.state == 1 ? Palette.chart-secondary
+        : root.object.state == 2 ? Palette.muted : Palette.chart-primary;
+    private property <color> fill: root.object.state == 2 ? root.tone.transparentize(86%)
+        : root.object.state == 1 ? root.tone.transparentize(66%) : root.tone.transparentize(80%);
+    opacity: root.object.state == 2 ? 0.5 : 1;
+
+    if root.object.has-polygon: Path {
+        width: root.canvas; height: root.canvas;
+        viewbox-width: 1000; viewbox-height: 1000;
+        commands: root.object.commands;
+        fill: root.fill;
+        stroke: root.selected ? Palette.accent : root.tone;
+        stroke-width: root.selected ? 3px : 1.5px;
+    }
+    if !root.object.has-polygon && root.object.has-marker: Rectangle {
+        x: root.object.x * 1px * root.unit; y: root.object.y * 1px * root.unit;
+        width: root.object.width * 1px * root.unit; height: self.width;
+        border-radius: self.width / 2;
+        background: root.fill;
+        border-width: root.selected ? 3px : 1.5px;
+        border-color: root.selected ? Palette.accent : root.tone;
+    }
+    if root.object.has-marker: TouchArea {
+        x: root.object.x * 1px * root.unit; y: root.object.y * 1px * root.unit;
+        width: max(root.object.width * 1px * root.unit, 24px);
+        height: max(root.object.height * 1px * root.unit, 24px);
+        clicked => { root.picked(); }
+    }
+}
+
+export component SkipObjectDialog inherits Rectangle {
+    in property <[SkipObject]> objects;
+    callback skip(string);
+    callback close;
+
+    // Index to select when the dialog opens: the object being printed, else the first open one.
+    in property <int> preferred: -1;
+    in-out property <int> selected: -1;
+    private property <bool> compact: root.width < 700px;
+    private property <bool> valid: root.selected >= 0 && root.selected < root.objects.length;
+    private property <bool> can-skip: root.valid && root.objects[root.selected].state != 2;
+
+    // The printer's object list arrives after the dialog may already be up, and the
+    // selection must not point past it once objects change.
+    init => { root.selected = root.preferred; }
+    changed objects => {
+        if !root.valid { root.selected = root.preferred; }
+    }
+
+    background: #00000052;
+    TouchArea {}
+
+    card := Rectangle {
+        width: min(root.width - 24px, 1100px);
+        height: min(root.height - 24px, 640px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        background: Palette.surface;
+        border-radius: 8px;
+        clip: true;
+
+        if root.objects.length == 0: Label {
+            text: I18n.text("no_skippable_objects");
+            color: Palette.muted;
+        }
+
+        if root.objects.length > 0: HorizontalLayout {
+            padding: 12px;
+            spacing: 12px;
+
+            Rectangle {
+                horizontal-stretch: 1.15;
+                background: Palette.background.transparentize(60%);
+                border-radius: 5px;
+                clip: true;
+
+                private property <length> canvas: min(self.width, self.height) - 24px;
+                if root.objects.length > 0: Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: parent.canvas; height: parent.canvas;
+                    for object[index] in root.objects: ObjectShape {
+                        object: object;
+                        selected: root.selected == index;
+                        canvas: parent.width;
+                        picked => { root.selected = index; }
+                    }
+                }
+            }
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 10px;
+
+                Label {
+                    text: I18n.text("skip_object_question");
+                    base-font-size: 20px;
+                    font-weight: 600;
+                    height: 30px;
+                }
+
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: list.preferred-height;
+                    list := VerticalLayout {
+                        spacing: 6px;
+                        for object[index] in root.objects: Rectangle {
+                            height: 52px;
+                            border-radius: 5px;
+                            background: root.selected == index ? Palette.accent.transparentize(84%) : Palette.raised;
+                            opacity: object.state == 2 ? 0.55 : 1;
+
+                            Rectangle {
+                                x: 0px; width: 3px;
+                                background: root.selected == index ? Palette.accent
+                                    : object.state == 1 ? Palette.chart-secondary : transparent;
+                            }
+                            VerticalLayout {
+                                padding-left: 14px; padding-right: 10px;
+                                alignment: center;
+                                Label { text: object.name; font-weight: 700; overflow: elide; }
+                                Label {
+                                    text: object.state == 1 ? I18n.text("currently_printing")
+                                        : object.state == 2 ? I18n.text("already_skipped")
+                                        : I18n.text("selectable_object");
+                                    color: Palette.muted;
+                                    base-font-size: 12px;
+                                }
+                            }
+                            TouchArea { clicked => { root.selected = index; } }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 12px;
+                    height: 36px;
+                    Tile {
+                        width: I18n.german ? 120px : 90px;
+                        label: I18n.text("close");
+                        clicked => { root.close(); }
+                    }
+                    Tile {
+                        width: I18n.german ? 150px : 90px;
+                        fill: Palette.error;
+                        ink: #ffffff;
+                        enabled: root.can-skip;
+                        label: I18n.text("skip");
+                        clicked => { root.skip(root.objects[root.selected].name); }
+                    }
+                }
+            }
+        }
+    }
+}

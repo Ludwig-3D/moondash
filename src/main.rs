@@ -12,6 +12,7 @@ mod print_files;
 mod renderer;
 mod resources;
 mod shortcuts;
+mod skip_objects;
 mod theme;
 mod tools;
 mod trackpad;

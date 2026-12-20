@@ -29,9 +29,10 @@ import { ToolsPanel } from "tools.slint";
 import { UpdatesPanel, UpdateDetailsDialog, UpdateDetails, UpdateProgressDialog, UpdateService } from "updates.slint";
 import { ShortcutsPanel, ShortcutEditor, ShortcutOption } from "shortcuts.slint";
 import { MeshMarker, MeshViewDialog } from "mesh-view.slint";
+import { SkipObject, SkipObjectDialog } from "skip-objects.slint";
 import { ResourceMetric, McuResource, HistoryStatus, ResourcesPanel } from "resources.slint";
 import { DevPanel, InfoCard, InfoRow, JsonRow } from "dev.slint";
-export { I18n, Motion, Palette, Typography, Row, TabItem, Lane, AfcUnit, PrintTool, ColorSwatch, Notification, NotificationLevel, FilamentSensor, WifiEntry, MeshMarker, ResourceMetric, McuResource, HistoryStatus, ShortcutOption, UpdateDetails, UpdateService, DashboardStats, StatsAxis, StatsUsage, InfoCard, InfoRow, JsonRow }
+export { I18n, Motion, Palette, Typography, Row, TabItem, Lane, AfcUnit, PrintTool, ColorSwatch, Notification, NotificationLevel, FilamentSensor, WifiEntry, MeshMarker, SkipObject, ResourceMetric, McuResource, HistoryStatus, ShortcutOption, UpdateDetails, UpdateService, DashboardStats, StatsAxis, StatsUsage, InfoCard, InfoRow, JsonRow }
 
 component RowList inherits ScrollView {
     in property <[Row]> rows;
@@ -264,12 +265,15 @@ export component Moondash inherits Window {
     in property <image> dialog-fade-snapshot;
     in property <int> dialog-fade-serial;
     out property <bool> dialog-visible: root.dialog-mode != "" || root.update-dialog != "" || root.folder-picker
-        || root.print-lane-picker || root.afc-dialog != "" || root.network-dialog != "" || root.shortcut-editor || root.tool-mesh-3d-open
+        || root.print-lane-picker || root.afc-dialog != "" || root.network-dialog != "" || root.shortcut-editor || root.tool-mesh-3d-open || root.skip-dialog-open
         || root.keyboard-target != "" || root.pin-dialog || root.network-error != "";
     in-out property <string> tab: "motion";
     in property <string> tool-view;
     in property <int> tool-direction;
     in property <image> tool-mesh;
+    in property <bool> skip-dialog-open;
+    in property <[SkipObject]> skip-objects;
+    in property <int> skip-preferred: -1;
     in property <bool> tool-mesh-3d-open;
     in property <image> tool-mesh-3d;
     in property <bool> tool-mesh-3d-available;
@@ -784,6 +788,16 @@ export component Moondash inherits Window {
                 root.rotate-mesh(yaw, pitch, zoom, viewport-width, viewport-height);
             }
             close => { root.action("mesh-close-3d", ""); }
+        }
+    }
+
+    if root.skip-dialog-open: FadeIn {
+        from-y: 12px;
+        SkipObjectDialog {
+            objects: root.skip-objects;
+            preferred: root.skip-preferred;
+            skip(name) => { root.action("exclude", name); }
+            close => { root.action("skip-close", ""); }
         }
     }
 

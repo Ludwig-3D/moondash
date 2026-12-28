@@ -1,4 +1,4 @@
-use get_if_addrs::{IfAddr, get_if_addrs};
+use if_addrs::{IfAddr, get_if_addrs};
 use nmrs::{Device, DeviceState, DeviceType, NetworkManager};
 use serde::Serialize;
 use std::fs;

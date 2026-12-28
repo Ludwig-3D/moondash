@@ -11,7 +11,7 @@ chrono = "0.4"
 evdev = "0.13"
 flate2 = "1"
 futures-util = { version = "0.3", features = ["sink"] }
-get_if_addrs = "0.5"
+if-addrs = "0.16"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 log = "0.4"
 nmrs = "3.5"

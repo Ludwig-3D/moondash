@@ -93,17 +93,6 @@ pub(super) fn pressed(action: &str, argument: &str, page: &str, tab: &str) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::recorded_by_state;
-
-    #[test]
-    fn notification_dismissals_skip_the_generic_activity_entry() {
-        assert!(recorded_by_state("dismiss-notification"));
-        assert!(!recorded_by_state("open-dashboard"));
-    }
-}
-
 fn dialog_name(mode: &str, action: &str) -> Cow<'static, str> {
     match (mode, action) {
         ("power", _) => "Power Options".into(),
@@ -202,4 +191,15 @@ pub(super) fn setting_value(path: &str, config: &serde_json::Value) -> Option<St
         }
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::recorded_by_state;
+
+    #[test]
+    fn notification_dismissals_skip_the_generic_activity_entry() {
+        assert!(recorded_by_state("dismiss-notification"));
+        assert!(!recorded_by_state("open-dashboard"));
+    }
 }

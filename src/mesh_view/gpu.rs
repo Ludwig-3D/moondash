@@ -7,20 +7,11 @@ const WIDTH: u32 = 760;
 const HEIGHT: u32 = 412;
 
 /// Draws the 3D mesh with Slint's OpenGL context into a texture shown as an image.
+#[derive(Default)]
 pub struct GpuRenderer {
     backend: Option<OpenGlRenderer>,
     last_revision: Option<u64>,
     first_draw_logged: bool,
-}
-
-impl Default for GpuRenderer {
-    fn default() -> Self {
-        Self {
-            backend: None,
-            last_revision: None,
-            first_draw_logged: false,
-        }
-    }
 }
 
 impl GpuRenderer {

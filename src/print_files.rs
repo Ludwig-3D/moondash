@@ -117,12 +117,12 @@ pub fn entries(response: &Value, folder: &str, filter: &str, sort: u8) -> Vec<Ro
                 .then_with(|| match sort {
                     0 => second_time
                         .total_cmp(first_time)
-                        .then_with(|| first_name.cmp(&second_name)),
+                        .then_with(|| first_name.cmp(second_name)),
                     1 => first_time
                         .total_cmp(second_time)
-                        .then_with(|| first_name.cmp(&second_name)),
-                    3 => second_name.cmp(&first_name),
-                    _ => first_name.cmp(&second_name),
+                        .then_with(|| first_name.cmp(second_name)),
+                    3 => second_name.cmp(first_name),
+                    _ => first_name.cmp(second_name),
                 })
         },
     );

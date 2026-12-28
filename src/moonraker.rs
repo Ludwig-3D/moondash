@@ -78,6 +78,10 @@ fn session_error(error: &str) -> &str {
     match error {
         "Moonraker stopped responding" => "server stopped responding",
         "Moonraker closed the connection" => "server closed the connection",
+        // Moonraker accepts the WebSocket and only rejects the first request.
+        "Unauthorized" => {
+            "not authorized by Moonraker (check trusted_clients and cors_domains in moonraker.conf)"
+        }
         _ => "WebSocket session lost",
     }
 }
@@ -436,6 +440,12 @@ fn update_status(status: &mut Map<String, Value>, delta: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejected_authorization_is_not_reported_as_a_lost_session() {
+        assert!(session_error("Unauthorized").starts_with("not authorized by Moonraker"));
+        assert_eq!(session_error("unexpected error"), "WebSocket session lost");
+    }
 
     #[test]
     fn missing_database_item_is_not_a_failure() {

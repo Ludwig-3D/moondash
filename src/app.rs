@@ -2499,14 +2499,12 @@ impl State {
 
     fn load_visible_file_details(&mut self, ui: &Moondash) {
         use slint::Model;
-        let capacity = (ui.get_file_rows() * ui.get_file_columns()).max(1) as usize;
+        let columns = ui.get_file_columns().max(1) as usize;
+        // One more row than fits: scrolling can leave a partial row at both ends.
+        let visible = (ui.get_file_rows().max(1) as usize + 1) * columns;
         let rows = ui.get_rows();
-        let last_page = rows.row_count().saturating_sub(1) / capacity;
-        if ui.get_file_page() as usize > last_page {
-            ui.set_file_page(last_page as i32);
-        }
-        let start = ui.get_file_page() as usize * capacity;
-        for index in start..(start + capacity).min(rows.row_count()) {
+        let start = ui.get_file_position().max(0.0) as usize / columns * columns;
+        for index in start..(start + visible).min(rows.row_count()) {
             let Some(entry) = rows.row_data(index) else {
                 continue;
             };
@@ -3943,7 +3941,7 @@ impl State {
     fn filter_files(&mut self, ui: &Moondash, value: &str) {
         self.filter = value.into();
         ui.set_filter(value.into());
-        ui.set_file_page(0);
+        ui.set_file_position(0.0);
         self.render_rows(ui);
     }
 
@@ -4409,7 +4407,7 @@ impl State {
             "file-sort" => {
                 self.file_sort = argument.parse().unwrap_or_default();
                 ui.set_file_sort(i32::from(self.file_sort));
-                ui.set_file_page(0);
+                ui.set_file_position(0.0);
                 self.render_rows(ui);
             }
             "file-filter" => ui.set_keyboard_target("filter".into()),
@@ -4797,7 +4795,7 @@ impl State {
                 } else {
                     argument.to_owned()
                 };
-                ui.set_file_page(0);
+                ui.set_file_position(0.0);
                 self.render_rows(ui);
             }
             "file" => {
@@ -5286,7 +5284,7 @@ impl State {
             "file-filter" => {
                 self.filter = value.into();
                 ui.set_filter(value.into());
-                ui.set_file_page(0);
+                ui.set_file_position(0.0);
                 self.render_rows(ui);
             }
             "theme-color" | "afc-color" => {
@@ -6839,7 +6837,7 @@ mod tests {
     }
 
     #[test]
-    fn rotation_reflows_navigation_and_preserves_the_file_page() {
+    fn rotation_reflows_navigation_and_preserves_the_file_position() {
         use slint::{
             LogicalPosition, LogicalSize,
             platform::{PointerEventButton, WindowEvent},
@@ -6861,9 +6859,17 @@ mod tests {
         tap(29.0, 240.0);
         assert_eq!(ui.get_page(), "files");
         assert_eq!((ui.get_file_columns(), ui.get_file_rows()), (4, 3));
-        ui.set_file_page(2);
+        ui.set_file_loading(false);
+        ui.set_rows(ModelRc::new(VecModel::from(
+            (0..60)
+                .map(|index| row(format!("{index}.gcode"), "", "file", "", ""))
+                .collect::<Vec<_>>(),
+        )));
+        ui.set_file_position(24.0);
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(16));
         window.set_size(LogicalSize::new(480.0, 800.0));
-        assert_eq!(ui.get_file_page(), 2);
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(16));
+        assert!((ui.get_file_position() - 24.0).abs() < 0.1);
         assert_eq!((ui.get_file_columns(), ui.get_file_rows()), (3, 4));
         ui.set_file_columns_config(2);
         ui.set_file_rows_config(5);
@@ -6912,101 +6918,33 @@ mod tests {
     }
 
     #[test]
-    fn print_file_grid_swipes_change_pages_without_selecting_cards() {
+    fn print_file_grid_scrolls_by_dragging_without_selecting_cards() {
         use slint::{
             LogicalPosition, LogicalSize,
             platform::{PointerEventButton, WindowEvent},
         };
 
         i_slint_backend_testing::init_no_event_loop();
-        let animated_ui = Moondash::new().unwrap();
-        animated_ui
-            .window()
-            .set_size(LogicalSize::new(800.0, 480.0));
-        animated_ui.set_connected_once(true);
-        animated_ui.set_page("files".into());
-        animated_ui.set_file_columns_config(2);
-        animated_ui.set_file_rows_config(1);
-        animated_ui.set_file_loading(false);
-        animated_ui.set_file_page(0);
-        animated_ui.set_rows(ModelRc::new(VecModel::from(
-            ["first.gcode", "second.gcode", "third.gcode", "fourth.gcode"]
-                .into_iter()
-                .map(|filename| row(filename, "", "file", filename, ""))
-                .collect::<Vec<_>>(),
-        )));
-        let animated_actions = Rc::new(RefCell::new(Vec::new()));
-        animated_ui.on_action({
-            let actions = animated_actions.clone();
-            move |action, argument| {
-                actions
-                    .borrow_mut()
-                    .push((action.to_string(), argument.to_string()));
-            }
-        });
-        let animated_window = animated_ui.window();
-        let animated_drag = |start: LogicalPosition, end: LogicalPosition| {
-            animated_window.dispatch_event(WindowEvent::PointerMoved { position: start });
-            animated_window.dispatch_event(WindowEvent::PointerPressed {
-                position: start,
-                button: PointerEventButton::Left,
-            });
-            animated_window.dispatch_event(WindowEvent::PointerMoved { position: end });
-            animated_window.dispatch_event(WindowEvent::PointerReleased {
-                position: end,
-                button: PointerEventButton::Left,
-            });
-        };
-        let animated_start = LogicalPosition::new(200.0, 280.0);
-        let animated_end = LogicalPosition::new(200.0, 200.0);
-        animated_drag(animated_start, animated_end);
-        assert_eq!(animated_ui.get_file_page(), 0);
-        assert!(animated_actions.borrow().is_empty());
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
-        assert_eq!(animated_ui.get_file_page(), 1);
-        assert_eq!(
-            &*animated_actions.borrow(),
-            &[("file-page-next".into(), "".into())]
-        );
-
-        animated_actions.borrow_mut().clear();
-        animated_drag(animated_end, animated_start);
-        assert_eq!(animated_ui.get_file_page(), 1);
-        animated_ui.set_file_page(0);
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
-        assert_eq!(animated_ui.get_file_page(), 0);
-        assert!(animated_actions.borrow().is_empty());
-
-        animated_drag(animated_start, animated_end);
-        assert_eq!(animated_ui.get_file_page(), 0);
-        animated_ui.set_rows(ModelRc::new(VecModel::from(vec![row(
-            "replacement.gcode",
-            "",
-            "file",
-            "replacement.gcode",
-            "",
-        )])));
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(300));
-        assert_eq!(animated_ui.get_file_page(), 0);
-        assert!(animated_actions.borrow().is_empty());
-        drop(animated_ui);
-
         let ui = Moondash::new().unwrap();
-        ui.global::<super::Motion>().set_enabled(false);
-        ui.window().set_size(LogicalSize::new(800.0, 480.0));
+        let window = ui.window();
+        window.set_size(LogicalSize::new(800.0, 480.0));
         ui.set_connected_once(true);
         ui.set_page("files".into());
         ui.set_file_columns_config(2);
-        ui.set_file_rows_config(1);
+        ui.set_file_rows_config(2);
         ui.set_file_loading(false);
-        ui.set_file_page(0);
-        ui.set_rows(ModelRc::new(VecModel::from(
-            ["first.gcode", "second.gcode", "third.gcode", "fourth.gcode"]
-                .into_iter()
-                .map(|filename| row(filename, "", "file", filename, ""))
-                .collect::<Vec<_>>(),
-        )));
-
+        let files = |count: usize| {
+            ModelRc::new(VecModel::from(
+                (0..count)
+                    .map(|index| {
+                        let name = format!("{index}.gcode");
+                        let file = row(name.as_str(), "", "file", &name, "");
+                        super::alternate(file, "delete", "")
+                    })
+                    .collect::<Vec<_>>(),
+            ))
+        };
+        ui.set_rows(files(20));
         let actions = Rc::new(RefCell::new(Vec::new()));
         ui.on_action({
             let actions = actions.clone();
@@ -7017,71 +6955,102 @@ mod tests {
             }
         });
 
-        let window = ui.window();
-        let drag = |start: LogicalPosition, end: LogicalPosition| {
-            window.dispatch_event(WindowEvent::PointerMoved { position: start });
-            window.dispatch_event(WindowEvent::PointerPressed {
-                position: start,
-                button: PointerEventButton::Left,
-            });
-            window.dispatch_event(WindowEvent::PointerMoved { position: end });
-            window.dispatch_event(WindowEvent::PointerReleased {
-                position: end,
-                button: PointerEventButton::Left,
-            });
+        let wait = |ms| i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
+        let button = PointerEventButton::Left;
+        let press = |x, y| {
+            let position = LogicalPosition::new(x, y);
+            window.dispatch_event(WindowEvent::PointerMoved { position });
+            window.dispatch_event(WindowEvent::PointerPressed { position, button });
         };
-        let card = LogicalPosition::new(200.0, 280.0);
-        let card_up = LogicalPosition::new(200.0, 200.0);
-        let card_short = LogicalPosition::new(200.0, 260.0);
-        let card_right = LogicalPosition::new(280.0, 280.0);
-        let gap = LogicalPosition::new(425.0, 280.0);
-        let gap_up = LogicalPosition::new(425.0, 200.0);
+        let release = |x, y| {
+            let position = LogicalPosition::new(x, y);
+            window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        };
+        let drag = |from: (f32, f32), to: (f32, f32)| {
+            press(from.0, from.1);
+            for step in 1..=10 {
+                wait(16);
+                let part = step as f32 / 10.0;
+                window.dispatch_event(WindowEvent::PointerMoved {
+                    position: LogicalPosition::new(
+                        from.0 + (to.0 - from.0) * part,
+                        from.1 + (to.1 - from.1) * part,
+                    ),
+                });
+            }
+            release(to.0, to.1);
+            // Let the momentum run out.
+            for _ in 0..200 {
+                wait(16);
+            }
+        };
+        let tap = |x, y| {
+            press(x, y);
+            release(x, y);
+            wait(16);
+        };
 
-        drag(card, card_up);
-        assert_eq!(ui.get_file_page(), 1);
-        assert_eq!(&*actions.borrow(), &[("file-page-next".into(), "".into())]);
-
+        wait(16);
+        tap(200.0, 150.0);
+        assert_eq!(&*actions.borrow(), &[("file".into(), "0.gcode".into())]);
         actions.borrow_mut().clear();
-        drag(card_up, card);
-        assert_eq!(ui.get_file_page(), 0);
+
+        // Drags work on cards and in the gap between them, and never open a file.
+        drag((200.0, 400.0), (200.0, 150.0));
+        let scrolled = ui.get_file_position();
+        assert!(scrolled > 1.0, "{scrolled}");
+        drag((425.0, 400.0), (425.0, 200.0));
+        assert!(ui.get_file_position() > scrolled);
+        assert!(actions.borrow().is_empty());
+
+        // The end of the list stays filled: 10 rows, 2 of them visible.
+        for _ in 0..10 {
+            drag((200.0, 400.0), (200.0, 100.0));
+        }
+        assert!((ui.get_file_position() - 16.0).abs() < 0.1);
+        tap(200.0, 150.0);
+        assert_eq!(&*actions.borrow(), &[("file".into(), "16.gcode".into())]);
+        actions.borrow_mut().clear();
+
+        // A shorter list pulls the position back in range.
+        ui.set_rows(files(6));
+        wait(16);
+        assert!((ui.get_file_position() - 2.0).abs() < 0.1);
+
+        // Opening a folder, sorting and filtering reset the position, even within the first row.
+        ui.set_file_position(0.5);
+        wait(16);
+        ui.set_file_position(0.0);
+        wait(16);
+        tap(200.0, 110.0);
+        assert_eq!(&*actions.borrow(), &[("file".into(), "0.gcode".into())]);
+        actions.borrow_mut().clear();
+
+        drag((200.0, 200.0), (280.0, 200.0));
+        assert_eq!(ui.get_file_position(), 0.0);
+        assert!(actions.borrow().is_empty());
+
+        press(200.0, 200.0);
+        for _ in 0..50 {
+            wait(16);
+        }
+        release(200.0, 200.0);
         assert_eq!(
             &*actions.borrow(),
-            &[("file-page-previous".into(), "".into())]
+            &[("file-context".into(), "0.gcode".into())]
         );
-
         actions.borrow_mut().clear();
-        drag(card_up, card);
-        assert_eq!(ui.get_file_page(), 0);
-        assert!(actions.borrow().is_empty());
 
-        drag(card, card_short);
-        assert_eq!(ui.get_file_page(), 0);
-        assert!(actions.borrow().is_empty());
-
-        drag(card, card_right);
-        assert_eq!(ui.get_file_page(), 0);
-        assert!(actions.borrow().is_empty());
-
-        window.dispatch_event(WindowEvent::PointerMoved { position: card });
-        window.dispatch_event(WindowEvent::PointerPressed {
-            position: card,
-            button: PointerEventButton::Left,
-        });
-        window.dispatch_event(WindowEvent::PointerReleased {
-            position: card,
-            button: PointerEventButton::Left,
-        });
-        assert_eq!(&*actions.borrow(), &[("file".into(), "first.gcode".into())]);
-
-        actions.borrow_mut().clear();
-        drag(gap, gap_up);
-        assert_eq!(ui.get_file_page(), 1);
-        assert_eq!(&*actions.borrow(), &[("file-page-next".into(), "".into())]);
-
-        actions.borrow_mut().clear();
-        drag(gap, gap_up);
-        assert_eq!(ui.get_file_page(), 1);
-        assert!(actions.borrow().is_empty());
+        // Leaving the page and coming back keeps the position.
+        ui.set_file_position(2.0);
+        wait(16);
+        ui.set_page("home".into());
+        wait(16);
+        ui.set_page("files".into());
+        wait(16);
+        assert!((ui.get_file_position() - 2.0).abs() < 0.1);
+        tap(200.0, 150.0);
+        assert_eq!(&*actions.borrow(), &[("file".into(), "2.gcode".into())]);
     }
 
     #[test]

@@ -210,7 +210,7 @@ export component Moondash inherits Window {
     private property <int> grid-short: root.small-grid ? 2 : root.large-grid ? 4 : 3;
     out property <int> file-columns: root.file-columns-config > 0 ? root.file-columns-config : root.portrait ? root.grid-short : root.grid-long;
     out property <int> file-rows: root.file-rows-config > 0 ? root.file-rows-config : root.portrait ? root.grid-long : root.grid-short;
-    in-out property <int> file-page;
+    in-out property <float> file-position;
     in property <float> progress;
     in property <string> layers: "—";
     in property <string> remaining: "—";
@@ -582,7 +582,7 @@ export component Moondash inherits Window {
                         filter: root.filter;
                         columns: root.file-columns;
                         rows: root.file-rows;
-                        page <=> root.file-page;
+                        position <=> root.file-position;
                         sort: root.file-sort;
                         action(name, argument) => { root.action(name, argument); }
                     }

@@ -38,8 +38,6 @@ pub(super) fn pressed(action: &str, argument: &str, page: &str, tab: &str) {
         "folder" => "Opened a print folder",
         "up" => "Went up one print folder",
         "file-context" => "Opened print file or folder actions",
-        "file-page-next" => "Opened the next page of print files",
-        "file-page-previous" => "Opened the previous page of print files",
         "file-filter" => "Opened the print file filter",
         "file-filter-done" => "Finished editing the print file filter",
         "file-sort" => "Changed the print file sort order",
